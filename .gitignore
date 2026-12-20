@@ -1,0 +1,10 @@
+.build/
+build/
+.swiftpm/
+*.xcodeproj/
+.claude/
+.DS_Store
+
+# Sparkle signing key backups (generate_keys -x): keep them out of the repo.
+clmm-update-key*.txt
+*.ed25519

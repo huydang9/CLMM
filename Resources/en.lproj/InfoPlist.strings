@@ -1,0 +1,12 @@
+/* Info.plist values shown by macOS, e.g. folder access prompts. */
+"CFBundleDisplayName" = "CLMM";
+"CFBundleName" = "CLMM";
+"NSDesktopFolderUsageDescription" = "CLMM looks for large files on your Desktop so you can review them.";
+"NSDocumentsFolderUsageDescription" = "CLMM looks for large files in Documents so you can review them.";
+"NSDownloadsFolderUsageDescription" = "CLMM looks for large files in Downloads so you can review them.";
+
+/* Uninstaller: Finder fallback for admin-owned apps */
+"NSAppleEventsUsageDescription" = "CLMM asks Finder to move apps to the Trash when uninstalling them needs an administrator password.";
+
+/* Duplicates: Photos Library, asked only when you scan it */
+"NSPhotoLibraryUsageDescription" = "CLMM looks for duplicate photos and videos in your Photos library so you can review them. Nothing is downloaded from iCloud, and Photos asks you before anything is deleted.";

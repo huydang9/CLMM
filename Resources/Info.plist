@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>ATSApplicationFontsPath</key>
+	<string>Fonts</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>CLMM</string>
+	<key>CFBundleExecutable</key>
+	<string>DonDep</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.huydang.DonDep</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>vi</string>
+	</array>
+	<key>CFBundleName</key>
+	<string>CLMM</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>7</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>CLMM asks Finder to move apps to the Trash when uninstalling them needs an administrator password.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>CLMM looks for large files on your Desktop so you can review them.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>CLMM looks for large files in Documents so you can review them.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>CLMM looks for large files in Downloads so you can review them.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>CLMM looks for duplicate photos and videos in your Photos library so you can review them. Nothing is downloaded from iCloud, and Photos asks you before anything is deleted.</string>
+	<key>SUAutomaticallyUpdate</key>
+	<false/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/huydang9/CLMM/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>ql1ILyDjpxkF+nP+Ntq0wXWsmYzz7CmIhKzxehjzKWQ=</string>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
+</dict>
+</plist>

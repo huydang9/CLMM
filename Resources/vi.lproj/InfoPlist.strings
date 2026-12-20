@@ -1,0 +1,12 @@
+/* Info.plist values shown by macOS, e.g. folder access prompts. */
+"CFBundleDisplayName" = "CLMM";
+"CFBundleName" = "CLMM";
+"NSDesktopFolderUsageDescription" = "CLMM tìm các tệp lớn trên Màn hình nền để bạn xem lại.";
+"NSDocumentsFolderUsageDescription" = "CLMM tìm các tệp lớn trong Tài liệu để bạn xem lại.";
+"NSDownloadsFolderUsageDescription" = "CLMM tìm các tệp lớn trong Tải về để bạn xem lại.";
+
+/* Uninstaller: Finder fallback for admin-owned apps */
+"NSAppleEventsUsageDescription" = "CLMM nhờ Finder đưa ứng dụng vào Thùng rác khi việc gỡ cài đặt cần mật khẩu quản trị viên.";
+
+/* Duplicates: Photos Library, asked only when you scan it */
+"NSPhotoLibraryUsageDescription" = "CLMM tìm ảnh và video trùng lặp trong thư viện Ảnh để bạn xem lại. Không có gì được tải về từ iCloud, và Ảnh sẽ hỏi bạn trước khi xóa bất cứ thứ gì.";
