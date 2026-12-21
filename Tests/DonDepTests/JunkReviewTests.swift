@@ -38,7 +38,9 @@ struct JunkReviewTests {
         #expect(model.lastSession == nil)
         #expect(model.lastFailures.map(\.url) == [url])
         #expect(model.lastMessage == Cleaner.skipSummary(model.lastFailures))
-        #expect(model.selectedSize == 100)
+        // Still listed with why it was skipped, so the review stays; no longer selected, as Clean would only skip it again.
+        #expect(model.categories.first?.items.map(\.url) == [url])
+        #expect(model.selectedSize == 0)
         #expect(!model.isCleaning)
     }
 
@@ -53,10 +55,13 @@ struct JunkReviewTests {
         #expect(model.selectedItems(in: nil).count == 2)
 
         await model.clean(only: [.userLogs])
-        // Only the log was tried (and skipped, as it doesn't exist); the cache was never touched.
+        // Only the log was tried (and skipped, as it doesn't exist); the cache was never touched and stays selected.
+        // The skipped log stays listed but is no longer selected: cleaning again would only skip it again.
         #expect(model.lastFailures.map(\.url) == [log.url])
         #expect(model.selection.contains(cache.url))
-        #expect(model.selectedSize == 150)
+        #expect(!model.selection.contains(log.url))
+        #expect(model.categories.flatMap(\.items).map(\.url).contains(log.url))
+        #expect(model.selectedSize == 100)
     }
 
     @Test @MainActor func toolsRemainAccessibleWithoutJunk() {

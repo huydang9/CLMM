@@ -70,6 +70,38 @@ import Testing
         _ = await quitter.quit("com.huydang")
         #expect(safari.askedToQuit == 0 && clmm.askedToQuit == 0 && shortcuts.askedToQuit == 0)
     }
+
+    @Test func quitsSeveralAppsAtOnceAndReportsTheOnesStillRunning() async {
+        let app = FakeApp("com.vendor.App"), helper = FakeApp("com.vendor.App.helper")
+        let stubborn = FakeApp("com.other.Editor", quitsWhenAsked: false), bystander = FakeApp("com.third.Tool")
+        let left = await quitter([app, helper, stubborn, bystander]).quitAll(["com.vendor.App", "com.other.Editor"])
+        #expect(left == ["com.other.Editor"])
+        #expect(app.askedToQuit == 1 && helper.askedToQuit == 1 && stubborn.askedToQuit == 1)
+        #expect(bystander.askedToQuit == 0 && stubborn.forced == 0)
+    }
+
+    /// Quit Apps and Clean names each running app holding selected items once, by its main app, and never one
+    /// holding only items that are deleted for good or none at all.
+    @Test func findsTheAppsHoldingSelectedItems() throws {
+        let home = try TemporaryDirectory()
+        let cache = JunkItem(url: home.path("Library/Caches/com.vendor.App"), size: 100, selectedByDefault: true)
+        let logs = JunkItem(url: home.path("Library/Logs/com.vendor.App"), size: 10, selectedByDefault: true)
+        var shared = JunkItem(url: home.path("Library/Caches/Editor Data"), size: 50, selectedByDefault: true)
+        shared.appIDs = ["com.other.Editor"]
+        let idle = JunkItem(url: home.path("Library/Caches/com.gone.App"), size: 20, selectedByDefault: true)
+        let model = JunkModel()
+        model.appQuitter = quitter([FakeApp("com.vendor.App.helper"), FakeApp("com.vendor.App"), FakeApp("com.other.Editor")])
+        model.beginReview([JunkCategory(kind: .userCaches, items: [cache, shared, idle]), JunkCategory(kind: .userLogs, items: [logs])],
+                          reports: [])
+
+        let holding = model.appsHolding(model.selectedItems)
+        #expect(holding.map(\.id) == ["com.other.editor", "com.vendor.app"])
+        #expect(holding.map(\.itemCount) == [1, 2])
+        #expect(holding.first { $0.id == "com.vendor.app" }?.bundleIDs == ["com.vendor.App"])
+        #expect(JunkModel.holdingNote(JunkModel.Holders(apps: holding))?.contains("com.vendor.App") == true)
+        #expect(JunkModel.holdingNote(JunkModel.Holders()) == nil)
+        #expect(model.appsHolding(model.selectedItems.filter { $0.item.url == idle.url }).isEmpty)
+    }
 }
 
 struct AppLastUseTests {
@@ -117,5 +149,37 @@ struct AppLastUseTests {
         }
         #expect(written == 0)
         #expect(AppLastUse.read(bundle) == .used(Date(timeIntervalSince1970: 1_760_000_000)))
+    }
+}
+
+/// Quit Apps and Clean also stops programs running from a selected folder, such as a dev server in node_modules.
+struct ProgramsInFoldersTests {
+    @Test func namesTheScriptAnInterpreterRuns() {
+        #expect(RunningTools.programName(["/opt/homebrew/bin/node", "/p/node_modules/.bin/vite"]) == "vite")
+        #expect(RunningTools.programName(["/usr/bin/python3", "-m", "/p/.venv/bin/uvicorn"]) == "uvicorn")
+        #expect(RunningTools.programName(["/p/node_modules/@esbuild/darwin-arm64/bin/esbuild", "--service=0.25"]) == "esbuild")
+    }
+
+    /// A real child process working in a temporary folder: found there, not elsewhere, and gone after stop.
+    @Test func findsAndStopsAProgramWorkingInAFolder() async throws {
+        let folder = try TemporaryDirectory()
+        let other = try TemporaryDirectory()
+        let child = Process()
+        child.executableURL = URL(filePath: "/bin/sleep")
+        child.arguments = ["30"]
+        child.currentDirectoryURL = folder.url
+        try child.run()
+        defer { if child.isRunning { child.terminate() } }
+        try await Task.sleep(for: .milliseconds(200))
+
+        let root = CleanupPlan.canonicalPath(folder.url)
+        let found = RunningTools.programs(using: [root]).filter { $0.pid == child.processIdentifier }
+        #expect(found.map(\.name) == ["sleep"])
+        #expect(RunningTools.programs(using: [CleanupPlan.canonicalPath(other.url)]).allSatisfy { $0.pid != child.processIdentifier })
+
+        let left = await RunningTools.stop(found, patience: .seconds(3), pollInterval: .milliseconds(50))
+        #expect(left.isEmpty)
+        child.waitUntilExit()
+        #expect(child.terminationReason == .uncaughtSignal)
     }
 }

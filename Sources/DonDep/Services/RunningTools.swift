@@ -45,6 +45,73 @@ enum RunningTools {
 
     static var inUseNote: String { String(localized: "Used by a running program") }
 
+    /// When the oldest running process of `tool` started (by its command name or its executable's), or nil when none runs.
+    static func oldestStart(of tool: String) -> Date? {
+        var oldest: Date?
+        forEachCommandLine { pid, line in
+            guard line.prefix(2).contains(where: { ($0 as NSString).lastPathComponent == tool }) else { return }
+            var info = proc_bsdinfo()
+            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0 else { return }
+            let start = Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec) + TimeInterval(info.pbi_start_tvusec) / 1e6)
+            if oldest.map({ start < $0 }) ?? true { oldest = start }
+        }
+        return oldest
+    }
+
+    /// A program running from or working in a folder (a dev server in a project's node_modules), for Quit Apps and Clean.
+    struct Program: Hashable, Sendable {
+        let pid: pid_t
+        let name: String
+    }
+
+    /// The programs whose working folder, executable or path arguments are one of `roots` or inside one, as
+    /// `pathsInUse` sees them. Never CLMM itself.
+    static func programs(using roots: [String]) -> [Program] {
+        let folded = roots.map { $0.lowercased().trimmingSuffix("/") }
+        guard !folded.isEmpty else { return [] }
+        let own = getpid()
+        var found: [Program] = []
+        forEachCommandLine { pid, line in
+            guard pid > 1, pid != own else { return }
+            var working = proc_vnodepathinfo()
+            let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
+            let folder = proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &working, size) > 0 ? cString(working.pvi_cdir.vip_path) : nil
+            let used = usedPaths(commandLine: line, workingFolder: folder).map { $0.lowercased() }
+            guard used.contains(where: { path in folded.contains { path == $0 || path.hasPrefix($0 + "/") } }) else { return }
+            found.append(Program(pid: pid, name: programName(line)))
+        }
+        return found
+    }
+
+    /// What to call a program: its executable's name, or for an interpreter (node, python…) the script it runs, so a
+    /// dev server reads as "vite", not "node".
+    static func programName(_ line: [String]) -> String {
+        guard let executable = line.first else { return "?" }
+        let name = (executable as NSString).lastPathComponent
+        let interpreters: Set<String> = ["node", "python", "python3", "ruby", "bun", "deno", "perl", "php"]
+        if interpreters.contains(name.lowercased()), let script = line.dropFirst().first(where: { !$0.hasPrefix("-") && $0.contains("/") }) {
+            return (script as NSString).lastPathComponent
+        }
+        return name
+    }
+
+    /// Asks each program to stop (SIGTERM, as Ctrl+C in Terminal or Quit in Activity Monitor does) and waits up to
+    /// `patience` for them all. Returns the ones still running.
+    static func stop(_ programs: [Program], patience: Duration = .seconds(5),
+                     pollInterval: Duration = .milliseconds(200)) async -> [Program] {
+        for program in programs { kill(program.pid, SIGTERM) }
+        let clock = ContinuousClock()
+        let deadline = clock.now + patience
+        while programs.contains(where: isRunning), clock.now < deadline {
+            try? await Task.sleep(for: pollInterval)
+        }
+        return programs.filter(isRunning)
+    }
+
+    private static func isRunning(_ program: Program) -> Bool {
+        kill(program.pid, 0) == 0 || errno == EPERM
+    }
+
     /// Calls `body` with each process's ID and its command line (`commandLine`), for the processes that can be read.
     private static func forEachCommandLine(_ body: (pid_t, [String]) -> Void) {
         var maximum: Int32 = 0

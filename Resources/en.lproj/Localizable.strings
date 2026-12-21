@@ -938,3 +938,12 @@
 "Updates are off in this build" = "Updates are off in this build";
 "CLMM %@ is available" = "CLMM %@ is available";
 "Click to see what’s new and install it" = "Click to see what’s new and install it";
+"Quit Apps and Clean" = "Quit Apps and Clean";
+"%@ didn't quit, so the items it uses were skipped." = "%@ didn't quit, so the items it uses were skipped.";
+"Show Fewer" = "Show Fewer";
+"Show All %lld Items" = "Show All %lld Items";
+"Open Category" = "Open Category";
+"Expanded" = "Expanded";
+"Collapsed" = "Collapsed";
+"In use by %@: Clean skips those items. Quit Apps and Clean asks these apps and programs to quit first, so those go too; an app may ask you to save." = "In use by %@: Clean skips those items. Quit Apps and Clean asks these apps and programs to quit first, so those go too; an app may ask you to save.";
+"The last clean skipped these items; each one says why. Select them again to retry." = "The last clean skipped these items; each one says why. Select them again to retry.";

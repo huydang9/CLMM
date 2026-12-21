@@ -550,7 +550,11 @@ private struct FileContextMenu: ViewModifier {
     func body(content: Content) -> some View {
         content.contextMenu {
             if let url {
-                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                // Checked when chosen, not while drawing: a long list would ask the disk for every row.
+                Button("Reveal in Finder") {
+                    let gone = !FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
+                    NSWorkspace.shared.activateFileViewerSelecting([gone ? url.deletingLastPathComponent() : url])
+                }
                 if canIgnore, let exclusions {
                     Divider()
                     Button("Ignore") { exclusions.add([url]) }

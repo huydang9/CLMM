@@ -122,9 +122,13 @@ private struct SessionCard: View {
     let session: ActivityModel.Session
     let theme: ModuleTheme
     var offersPutBackAll = true
+    /// A clean can hold hundreds of items: the first few show, the rest on request, laid out as they scroll in.
+    @State private var showsAll = false
+    static let collapsedCount = 12
 
     var body: some View {
         let restorable = session.restorable
+        let entries = showsAll ? session.entries : Array(session.entries.prefix(Self.collapsedCount))
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 GlossyIcon(symbol: session.module?.symbol ?? "trash.fill", theme: session.module?.theme ?? theme, size: 32)
@@ -148,12 +152,26 @@ private struct SessionCard: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             Rectangle().fill(Color.ink.opacity(0.08)).frame(height: 1).padding(.horizontal, 12)
-            VStack(spacing: 0) {
-                ForEach(session.entries) { entry in
+            LazyVStack(spacing: 0) {
+                ForEach(entries) { entry in
                     ActivityRow(entry: entry, theme: theme)
                 }
             }
             .padding(.vertical, 6)
+            if session.entries.count > Self.collapsedCount {
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) { showsAll.toggle() }
+                } label: {
+                    Text(showsAll ? String(localized: "Show Fewer") : String(localized: "Show All \(session.entries.count) Items"))
+                        .font(.app(12, .semibold))
+                        .foregroundStyle(Color.brand)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, 4)
+            }
         }
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.62)))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white, lineWidth: 1))
@@ -217,11 +235,10 @@ private struct ActivityRow: View {
         }
     }
 
-    /// The item where it is now: back in place (or still there, only in the cloud), or its Trash copy.
+    /// The item where it is now: back in place (or still there, only in the cloud), or its Trash copy. Whether it is
+    /// still there is checked when Reveal in Finder is chosen, not on every redraw.
     private var revealURL: URL? {
-        let path = entry.isRestored || entry.isEvicted ? entry.originalPath : entry.trashPath
-        guard let path, FileManager.default.fileExists(atPath: path) else { return nil }
-        return URL(filePath: path)
+        (entry.isRestored || entry.isEvicted ? entry.originalPath : entry.trashPath).map { URL(filePath: $0) }
     }
 }
 
@@ -247,8 +264,21 @@ private struct StatusChip: View {
 
 /// Finder icons for history rows. The item is usually in the Trash, so its icon comes from there, or from its kind.
 private enum ActivityIcon {
+    /// Icons already looked up, by path and state: a redraw (a hover, a Put Back) doesn't ask the disk again.
+    @MainActor private static var cache: [String: NSImage] = [:]
+
     @MainActor static func icon(for entry: ActivityLog.Entry) -> NSImage {
-        if let path = entry.isRestored || entry.isEvicted ? entry.originalPath : entry.trashPath, FileManager.default.fileExists(atPath: path) {
+        let path = entry.isRestored || entry.isEvicted ? entry.originalPath : entry.trashPath
+        let key = "\(path ?? entry.originalPath)|\(entry.isRestored)|\(entry.isEvicted)"
+        if let cached = cache[key] { return cached }
+        if cache.count > 2_000 { cache.removeAll() }
+        let icon = lookUp(entry, path: path)
+        cache[key] = icon
+        return icon
+    }
+
+    @MainActor private static func lookUp(_ entry: ActivityLog.Entry, path: String?) -> NSImage {
+        if let path, FileManager.default.fileExists(atPath: path) {
             return NSWorkspace.shared.icon(forFile: path)
         }
         let pathExtension = (entry.originalPath as NSString).pathExtension

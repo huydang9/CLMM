@@ -174,11 +174,24 @@ struct ElectronAndAIToolTests {
 
         expectNoOverlap(categories)
         let ai = try #require(categories.first { $0.kind == .aiTools })
-        #expect(Set(ai.items.map(\.name)) == ["2.1.300", "2.1.305", "shell-snapshots", "cache", "tmp", "Code Cache", "opencode"])
+        #expect(Set(ai.items.map(\.name)) == ["2.1.300", "2.1.305", "s.sh", "cache", "tmp", "Code Cache", "opencode"])
         #expect(ai.items.first { $0.name == "2.1.300" }?.selectedByDefault == true)
         #expect(ai.items.first { $0.name == "2.1.305" }?.note == "2.1.305 is running")
         #expect(ai.items.first { $0.name == "tmp" }?.note == "codex is running")
-        #expect(ai.items.first { $0.name == "shell-snapshots" }?.tools == ["claude"])
+        // Claude Code's cache is fetched again when needed, so it isn't held while claude runs; a shell snapshot a
+        // running session may have made isn't junk at all, one left from an ended session is.
+        #expect(ai.items.first { $0.name == "cache" }?.tools == [])
+        #expect(ai.items.first { $0.name == "s.sh" }?.tools == [])
+        var whileRunning = JunkScanner(home: home.url, runningTools: ["claude"])
+        // The files above are dated a month back (which dates their creation back too): a session running since
+        // before then may have made the snapshot.
+        whileRunning.oldestStart = { $0 == "claude" ? Date.now.addingTimeInterval(-90 * 86_400) : nil }
+        let held = try #require(await whileRunning.scan().first { $0.kind == .aiTools })
+        #expect(!held.items.contains { $0.name == "s.sh" })
+        #expect(held.items.first { $0.name == "cache" }?.note == nil)
+        whileRunning.oldestStart = { $0 == "claude" ? Date.now.addingTimeInterval(3600) : nil }
+        let ended = try #require(await whileRunning.scan().first { $0.kind == .aiTools })
+        #expect(ended.items.first { $0.name == "s.sh" }?.tools == [])
 
         var policy = RemovalPolicy(home: home.url)
         policy.allowedItems = Set(ai.items.map { CleanupPlan.canonicalPath($0.url) })

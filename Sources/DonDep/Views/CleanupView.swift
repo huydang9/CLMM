@@ -8,14 +8,24 @@ struct CleanupView: View {
     @State private var isConfirming = false
     /// What the confirmation is about: the whole selection (nil), or the selected items of one category.
     @State private var cleanScope: JunkKind?
+    /// The apps holding selected items when the confirmation opened, for Quit Apps and Clean.
+    @State private var holders = JunkModel.Holders()
     @State private var reportAction: ReportAction?
     @State private var isManagingAgents = false
     private enum Filter { case all, selected, tools }
     @State private var filter: Filter = Self.opensAtReports ? .tools : .all
+    /// The categories Selected shows, taken when it is picked: unchecking one there doesn't make it vanish under the
+    /// pointer; picking Selected again takes a fresh list.
+    @State private var selectedFilterKinds: Set<JunkKind> = []
     /// The category whose items are shown, in place of the overview of cards.
     @State private var openedKind: JunkKind?
     /// Categories as a table instead of a grid of cards; remembered.
     @AppStorage("cleanupCategoriesAsTable") private var showsTable = false
+    /// Categories opened in place in the table, showing their items under their row.
+    @State private var expandedKinds: Set<JunkKind> = []
+    /// Opened categories showing every item, not only the first `tableItemLimit`.
+    @State private var fullyShownKinds: Set<JunkKind> = []
+    private static let tableItemLimit = 25
     private let module = Module.cleanup
 
     private enum Phase { case intro, scanning, results, clean, cleaning, done }
@@ -77,12 +87,19 @@ struct CleanupView: View {
             }
         }
         .confirmationDialog("Clean \(ByteFormat.string(scopeSize)) of junk?", isPresented: $isConfirming) {
+            if !holders.isEmpty {
+                Button("Quit Apps and Clean", role: .destructive) {
+                    let kinds = scopeKinds
+                    Task { await model.clean(only: kinds, quittingApps: true) }
+                }
+            }
             Button("Clean", role: .destructive) {
                 let kinds = scopeKinds
                 Task { await model.clean(only: kinds) }
             }
         } message: {
-            Text(verbatim: model.confirmationMessage(for: scopeKinds))
+            Text(verbatim: [model.confirmationMessage(for: scopeKinds), JunkModel.holdingNote(holders)].compactMap { $0 }
+                .joined(separator: "\n\n"))
         }
         .confirmationDialog(reportAction?.title ?? "", isPresented: isConfirmingReportAction, presenting: reportAction) { action in
             Button(action.button, role: .destructive) { Task { await run(action) } }
@@ -94,10 +111,16 @@ struct CleanupView: View {
             filter = .all
             openedKind = nil
         }
+        // After a clean every category shows again; what was skipped is marked on its category, not filtered to.
         .onChange(of: model.isCleaning) {
-            if !model.isCleaning && !model.lastFailures.isEmpty { filter = .selected }
+            if !model.isCleaning { filter = .all }
         }
         .onChange(of: model.reports.isEmpty) { if model.reports.isEmpty { filter = .all } }
+        .onChange(of: filter) {
+            if filter == .selected {
+                selectedFilterKinds = Set(model.categories.filter { model.selectedSize(in: $0) > 0 }.map(\.kind))
+            }
+        }
         .onAppear {
             #if DEBUG
             if PreviewLaunch.current?.module == .cleanup, PreviewLaunch.current?.variant == "agents" { isManagingAgents = true }
@@ -139,7 +162,7 @@ struct CleanupView: View {
 
     /// The categories the overview shows: all of them, or those with something selected.
     private var visibleCategories: [JunkCategory] {
-        filter == .selected ? model.categories.filter { model.selectedSize(in: $0) > 0 } : model.categories
+        filter == .selected ? model.categories.filter { selectedFilterKinds.contains($0.kind) } : model.categories
     }
 
     private var canClean: Bool { !model.selection.isEmpty && model.busyReport == nil }
@@ -150,6 +173,7 @@ struct CleanupView: View {
     /// Asks before cleaning the whole selection, or (from a category's page) only that category's selected items.
     private func askToClean(only kind: JunkKind? = nil) {
         cleanScope = kind
+        holders = model.holders(model.selectedItems(in: kind.map { [$0] }))
         if model.reviewIsCurrent() { isConfirming = true }
     }
 
@@ -242,14 +266,45 @@ struct CleanupView: View {
                         .frame(maxWidth: .infinity)
                         .glassPanel()
                     } else if showsTable {
-                        CategoryTable(categories: categories, selectedSize: { model.selectedSize(in: $0) },
+                        let failures = failureReasons
+                        CategoryTable(categories: categories, expanded: expandedKinds, selectedSize: { model.selectedSize(in: $0) },
+                                      skipped: { skippedCount(in: $0, failures: failures) },
                                       state: { model.checkState(of: $0) }, toggle: { model.toggle($0) },
-                                      open: { openedKind = $0.kind })
-                            .transition(.opacity)
+                                      // At once, not animated: animating would lay the whole screen out again every frame.
+                                      expand: { category in
+                                          if expandedKinds.contains(category.kind) { expandedKinds.remove(category.kind) }
+                                          else { expandedKinds.insert(category.kind) }
+                                      },
+                                      open: { openedKind = $0.kind }) { category in
+                            // A long category shows its first items; the rest on request, or on its own page.
+                            let showsAll = fullyShownKinds.contains(category.kind) || category.items.count <= Self.tableItemLimit
+                            ForEach(showsAll ? category.items : Array(category.items.prefix(Self.tableItemLimit))) { item in
+                                let reason = failures[item.url] ?? item.contents?.lazy.compactMap { failures[$0.url] }.first
+                                CategoryItemRow(item: item, note: reason ?? item.note, isOn: model.selection.contains(item.url)) {
+                                    model.toggle(item.url)
+                                }
+                                .revealInFinderMenu(item.url, canIgnore: true)
+                            }
+                            if !showsAll {
+                                HStack(spacing: 14) {
+                                    Color.clear.frame(width: 20 + 14 + 32, height: 1)
+                                    Button { fullyShownKinds.insert(category.kind) } label: {
+                                        Text("Show All \(category.items.count) Items").font(.app(12, .semibold)).foregroundStyle(Color.brand)
+                                            .contentShape(.rect)
+                                    }
+                                    .buttonStyle(.plain)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 6)
+                            }
+                        }
+                        .transition(.opacity)
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 16)], spacing: 16) {
                             ForEach(categories) { category in
                                 CategoryCard(category: category, selectedSize: model.selectedSize(in: category),
+                                             skipped: skippedCount(in: category, failures: failureReasons),
                                              state: model.checkState(of: category),
                                              toggle: { model.toggle(category) },
                                              open: { openedKind = category.kind })
@@ -330,7 +385,7 @@ struct CleanupView: View {
     // MARK: Detail
 
     private func detail(_ category: JunkCategory) -> some View {
-        let failures = Dictionary(model.lastFailures.map { ($0.url, $0.message) }, uniquingKeysWith: { first, _ in first })
+        let failures = failureReasons
         let state = model.checkState(of: category)
         let items = category.items
         return VStack(alignment: .leading, spacing: 18) {
@@ -373,16 +428,8 @@ struct CleanupView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        let reason = failures[item.url] ?? item.contents?.lazy.compactMap { failures[$0.url] }.first
-                        ReviewRow(title: item.displayName, detail: item.owner,
-                                  path: item.url.deletingLastPathComponent().abbreviatedPath,
-                                  note: reason ?? item.note, size: item.size, isOn: model.selection.contains(item.url),
-                                  tint: module.theme.accent,
-                                  symbol: item.fingerprint?.isRegularFile == true ? "doc.fill" : "folder.fill") {
-                            model.toggle(item.url)
-                        }
-                        .listCursorRow(item.url)
-                        .revealInFinderMenu(item.url, canIgnore: true)
+                        itemRow(item, failures: failures)
+                            .listCursorRow(item.url)
                         if index < items.count - 1 {
                             Rectangle().fill(.white.opacity(0.9)).frame(height: 1).padding(.leading, 64).padding(.trailing, 16)
                         }
@@ -397,6 +444,33 @@ struct CleanupView: View {
             cleanBar(category)
                 .padding(.bottom, 14)
         }
+    }
+
+    /// How many of a category's items the last clean skipped.
+    private func skippedCount(in category: JunkCategory, failures: [URL: String]) -> Int {
+        guard !failures.isEmpty else { return 0 }
+        return category.items.filter { item in
+            failures[item.url] != nil || (item.contents?.contains { failures[$0.url] != nil } ?? false)
+        }.count
+    }
+
+    /// Why the last clean skipped each item, by item.
+    private var failureReasons: [URL: String] {
+        Dictionary(model.lastFailures.map { ($0.url, $0.message) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// One item to review, on a category's page and opened in place in the table: its check, why it is held or was
+    /// skipped, its size, and Reveal in Finder and Ignore in its menu.
+    private func itemRow(_ item: JunkItem, failures: [URL: String]) -> some View {
+        let reason = failures[item.url] ?? item.contents?.lazy.compactMap { failures[$0.url] }.first
+        return ReviewRow(title: item.displayName, detail: item.owner,
+                         path: item.url.deletingLastPathComponent().abbreviatedPath,
+                         note: reason ?? item.note, size: item.size, isOn: model.selection.contains(item.url),
+                         tint: module.theme.accent,
+                         symbol: item.fingerprint?.isRegularFile == true ? "doc.fill" : "folder.fill") {
+            model.toggle(item.url)
+        }
+        .revealInFinderMenu(item.url, canIgnore: true)
     }
 
     /// The floating bar under a category's items: what is selected in this category, Back, and Clean for those only.
@@ -466,6 +540,8 @@ struct HeroRing: View {
 private struct CategoryCard: View {
     let category: JunkCategory
     let selectedSize: Int64
+    /// Items the last clean skipped, marked so it's clear why the category is still here.
+    var skipped = 0
     let state: CheckState
     let toggle: () -> Void
     let open: () -> Void
@@ -493,7 +569,12 @@ private struct CategoryCard: View {
                 Text("Total").font(.app(12)).foregroundStyle(.inkSecondary)
                 Text(ByteFormat.string(category.totalSize)).font(.app(14, .bold)).monospacedDigit().foregroundStyle(Color.ink)
                 Spacer(minLength: 6)
-                Text(String(localized: "\(category.items.count) items")).font(.app(12)).foregroundStyle(.inkSecondary)
+                // What the last clean skipped, in place of the count, so it's clear why the category is still here.
+                if skipped > 0 {
+                    SkippedBadge(count: skipped)
+                } else {
+                    Text(String(localized: "\(category.items.count) items")).font(.app(12)).foregroundStyle(.inkSecondary)
+                }
             }
             .lineLimit(1)
         }
@@ -545,25 +626,26 @@ private struct LayoutToggle: View {
 }
 
 /// The categories as one glass table: a row each, with the check, the tile, the name, the size selected over its bar,
-/// the whole size and how many items. Clicking a row opens its items, as a card does.
-private struct CategoryTable: View {
+/// the whole size and how many items. Clicking a row opens its items in place, under it (laid out as they scroll in);
+/// "Open Category" at their end leads to the category's own page, to clean it alone.
+private struct CategoryTable<Items: View>: View {
     let categories: [JunkCategory]
+    let expanded: Set<JunkKind>
     let selectedSize: (JunkCategory) -> Int64
+    let skipped: (JunkCategory) -> Int
     let state: (JunkCategory) -> CheckState
     let toggle: (JunkCategory) -> Void
+    let expand: (JunkCategory) -> Void
     let open: (JunkCategory) -> Void
-
-    static let selectedWidth: CGFloat = 150
-    static let totalWidth: CGFloat = 90
-    static let itemsWidth: CGFloat = 60
+    @ViewBuilder let items: (JunkCategory) -> Items
 
     var body: some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             HStack(spacing: 14) {
                 Text("Category").frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 80)
-                Text("Selected").frame(width: Self.selectedWidth, alignment: .leading)
-                Text("Total").frame(width: Self.totalWidth, alignment: .trailing)
-                Text("Items").frame(width: Self.itemsWidth, alignment: .trailing)
+                Text("Selected").frame(width: CategoryColumns.selectedWidth, alignment: .leading)
+                Text("Total").frame(width: CategoryColumns.totalWidth, alignment: .trailing)
+                Text("Items").frame(width: CategoryColumns.itemsWidth, alignment: .trailing)
                 Color.clear.frame(width: 14, height: 1)
             }
             .font(.app(12, .semibold))
@@ -573,9 +655,45 @@ private struct CategoryTable: View {
             .padding(.vertical, 12)
             Rectangle().fill(.white.opacity(0.9)).frame(height: 1)
             ForEach(Array(categories.enumerated()), id: \.element.id) { index, category in
-                CategoryTableRow(category: category, selectedSize: selectedSize(category), state: state(category),
-                                 toggle: { toggle(category) }, open: { open(category) })
-                if index < categories.count - 1 {
+                let isExpanded = expanded.contains(category.kind)
+                let row = CategoryTableRow(category: category, selectedSize: selectedSize(category), skipped: skipped(category),
+                                           state: state(category),
+                                           isExpanded: isExpanded, toggle: { toggle(category) }, expand: { expand(category) })
+                if isExpanded {
+                    // The category and its items together on one raised card, its check included; the items set
+                    // in a little, one compact line each in the table's columns.
+                    let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    VStack(spacing: 0) {
+                        row
+                        Rectangle().fill(Color.ink.opacity(0.07)).frame(height: 1).padding(.horizontal, 18)
+                        items(category)
+                            .padding(.top, 4)
+                        HStack(spacing: 14) {
+                            Color.clear.frame(width: 20 + 14 + 32, height: 1)
+                            Button { open(category) } label: {
+                                Label("Open Category", tabler: "arrow.up.right")
+                                    .font(.app(12, .semibold))
+                                    .foregroundStyle(Color.brand)
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.top, 6)
+                        .padding(.bottom, 10)
+                    }
+                    // A border, not a shadow: a shadow this size is drawn again on every scroll step.
+                    .background(shape.fill(Color.white.opacity(0.95)))
+                    .overlay(shape.strokeBorder(Color.brand.opacity(0.28), lineWidth: 1))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                } else {
+                    row
+                }
+                // No rule next to a card: its edge already separates it.
+                let nextExpanded = index + 1 < categories.count && expanded.contains(categories[index + 1].kind)
+                if index < categories.count - 1, !isExpanded, !nextExpanded {
                     Rectangle().fill(.white.opacity(0.9)).frame(height: 1).padding(.leading, 98).padding(.trailing, 18)
                 }
             }
@@ -585,12 +703,21 @@ private struct CategoryTable: View {
     }
 }
 
+/// Column widths, the same for every `CategoryTable`.
+private enum CategoryColumns {
+    static let selectedWidth: CGFloat = 150
+    static let totalWidth: CGFloat = 90
+    static let itemsWidth: CGFloat = 60
+}
+
 private struct CategoryTableRow: View {
     let category: JunkCategory
     let selectedSize: Int64
+    let skipped: Int
     let state: CheckState
+    let isExpanded: Bool
     let toggle: () -> Void
-    let open: () -> Void
+    let expand: () -> Void
 
     @State private var isHovering = false
 
@@ -598,30 +725,91 @@ private struct CategoryTableRow: View {
         HStack(spacing: 14) {
             SelectionCheck(state: state, tint: Color.brand, action: toggle)
             GlossyIcon(symbol: category.kind.symbol, theme: category.kind.tileTheme, size: 32)
-            Text(category.kind.title).font(.app(14, .semibold)).lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(category.kind.title)
+            HStack(spacing: 8) {
+                Text(category.kind.title).font(.app(14, .semibold)).lineLimit(1)
+                    .help(category.kind.title)
+                if skipped > 0 { SkippedBadge(count: skipped) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .leading, spacing: 5) {
                 AnimatedBytes(value: Double(selectedSize)).font(.app(14, .bold))
                     .animation(.easeOut(duration: 0.3), value: selectedSize)
                 ProgressCapsule(fraction: category.totalSize > 0 ? Double(selectedSize) / Double(category.totalSize) : 0, height: 5)
             }
-            .frame(width: CategoryTable.selectedWidth)
+            .frame(width: CategoryColumns.selectedWidth)
             Text(ByteFormat.string(category.totalSize)).font(.app(14, .bold)).monospacedDigit().foregroundStyle(Color.ink)
-                .frame(width: CategoryTable.totalWidth, alignment: .trailing)
+                .frame(width: CategoryColumns.totalWidth, alignment: .trailing)
             Text(verbatim: category.items.count.formatted()).font(.app(13)).monospacedDigit().foregroundStyle(.inkSecondary)
-                .frame(width: CategoryTable.itemsWidth, alignment: .trailing)
+                .frame(width: CategoryColumns.itemsWidth, alignment: .trailing)
             TablerIcon("chevron.right").font(.app(13)).foregroundStyle(.inkGlyph).frame(width: 14)
+                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                .animation(.easeOut(duration: 0.15), value: isExpanded)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(isHovering ? 0.55 : 0)).padding(.horizontal, 6))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(.white.opacity(!isExpanded && isHovering ? 0.55 : 0)).padding(.horizontal, 6))
         .contentShape(.rect)
-        .onTapGesture(perform: open)
+        .onTapGesture(perform: expand)
         .onHover { hovering in withAnimation(.easeOut(duration: 0.15)) { isHovering = hovering } }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
+        .accessibilityValue(isExpanded ? Text("Expanded") : Text("Collapsed"))
         .accessibilityAction(named: Text("Select")) { toggle() }
+    }
+}
+
+/// "Skipped 3" on a category the last clean left items in, with why on hover.
+private struct SkippedBadge: View {
+    let count: Int
+
+    var body: some View {
+        NoteBadge(text: String(localized: "Skipped \(count)"), showsHelp: false)
+            .fixedSize()
+            .help(String(localized: "The last clean skipped these items; each one says why. Select them again to retry."))
+    }
+}
+
+/// One item opened in place in the table, in the table's columns: its check under the category's tile, its name, any
+/// note and its folder under the category's name, its size under Total.
+private struct CategoryItemRow: View {
+    let item: JunkItem
+    let note: String?
+    let isOn: Bool
+    let toggle: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Color.clear.frame(width: 20, height: 1)
+            SelectionCheck(state: isOn ? .on : .off, tint: Color.brand, action: toggle)
+                .scaleEffect(0.85)
+                .frame(width: 32)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 8) {
+                    Text(item.displayName).font(.app(13)).lineLimit(1).truncationMode(.middle)
+                    if let note { NoteBadge(text: note).fixedSize() }
+                }
+                // The folder it is in, shortened from its start so its last folders stay readable.
+                Text(DisplayName.sanitized(item.url.deletingLastPathComponent().abbreviatedPath))
+                    .font(.app(11)).foregroundStyle(.inkTertiary).lineLimit(1).truncationMode(.head)
+            }
+            // Items have no Selected figure, so the name, its note and its folder may run into that column.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(ByteFormat.string(item.size)).font(.app(12.5, .semibold)).monospacedDigit().foregroundStyle(.inkSecondary)
+                .frame(width: CategoryColumns.totalWidth, alignment: .trailing)
+            Color.clear.frame(width: CategoryColumns.itemsWidth + 14 + 14, height: 1)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 4)
+        .background(Rectangle().fill(.white.opacity(isHovering ? 0.5 : 0)))
+        .contentShape(.rect)
+        .onTapGesture(perform: toggle)
+        .onHover { isHovering = $0 }
+        .help(Text(verbatim: DisplayName.sanitized(item.url.path(percentEncoded: false))))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(isOn ? Text("Selected") : Text("Not selected"))
     }
 }
 

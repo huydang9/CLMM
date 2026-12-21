@@ -154,13 +154,24 @@ open build/CLMM.app
 
 ### Publishing a release
 
+Write the release notes (Markdown, shown in the update window and on the GitHub release) to `docs/release-notes/<version>.md`, then:
+
 ```bash
-./scripts/bump-version.sh 1.1.0   # CFBundleShortVersionString = 1.1.0, CFBundleVersion + 1
-# optional: release notes for the update window in docs/release-notes/1.1.0.md
-./scripts/package-release.sh      # build/CLMM-1.1.0.dmg and .zip (universal) and build/appcast.xml
-ARCH=arm64 ./scripts/package-release.sh   # optional: the smaller CLMM-1.1.0-arm64.dmg/.zip (not in the feed)
+./scripts/release.sh              # next patch version: 1.0.0 -> 1.0.1
+./scripts/release.sh minor        # or major, or an exact version: ./scripts/release.sh 1.2.0
+./scripts/release.sh --dry-run    # everything up to publishing, then stops and puts Info.plist back
+```
+
+`release.sh` checks first that you are on `main`, with nothing uncommitted (the new notes aside) and up to date with GitHub, that `gh` is logged in, that the tag is free and that the Keychain's signing key matches `SUPublicEDKey`. Then it raises the version and build number (`bump-version.sh`), runs `swift test` (`--skip-tests` to leave them out), packs the Apple silicon and the universal builds (`package-release.sh`) and checks `build/appcast.xml`: right version and build, link to `v<version>/CLMM-<version>.zip`, the zip's size, and its EdDSA signature against the app's public key. Only after you answer `y` (`-y` skips the question) does it commit "CLMM <version>", tag `v<version>`, push both and create the GitHub release with the two dmg, the two zip and `appcast.xml`; at the end it reads the live feed to see that installed copies are offered the new version. If anything fails before publishing, Info.plist is put back.
+
+The steps it runs, for doing one by hand:
+
+```bash
+./scripts/bump-version.sh 1.1.0          # CFBundleShortVersionString = 1.1.0, CFBundleVersion + 1
+ARCH=arm64 ./scripts/package-release.sh  # build/CLMM-1.1.0-arm64.dmg/.zip (not in the feed)
+./scripts/package-release.sh             # build/CLMM-1.1.0.dmg and .zip (universal) and build/appcast.xml
 gh release create v1.1.0 build/CLMM-1.1.0.dmg build/CLMM-1.1.0.zip build/appcast.xml \
-  build/CLMM-1.1.0-arm64.dmg build/CLMM-1.1.0-arm64.zip --title "CLMM 1.1.0"
+  build/CLMM-1.1.0-arm64.dmg build/CLMM-1.1.0-arm64.zip --title "CLMM 1.1.0" --notes-file docs/release-notes/1.1.0.md
 ```
 
 The tag must be `v` + `CFBundleShortVersionString`, because the feed's download link is `…/releases/download/v<version>/CLMM-<version>.zip`. The app is ad-hoc signed, not notarized, so a first download needs the Gatekeeper step described in the README's install section; updates installed from inside the app don't.

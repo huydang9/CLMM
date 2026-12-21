@@ -36,6 +36,8 @@ final class JunkModel {
     @ObservationIgnored private var plan: CleanupPlan?
     /// Called when a scan finishes (from Cleanup, Smart Scan or the menu bar), for the "not scanned for a while" reminder.
     @ObservationIgnored var onScanFinished: (() -> Void)?
+    /// Quits the apps holding selected items, for Quit Apps and Clean; stand-ins in tests.
+    @ObservationIgnored var appQuitter = AppQuitter()
     /// The items found in external disks' Trash, reviewed on their own: removal checks them with their own rules.
     @ObservationIgnored private var diskTrashPlan: CleanupPlan?
     /// Projects' build output, reviewed on its own: removal checks each folder is still that build output.
@@ -149,6 +151,67 @@ final class JunkModel {
         return (ready, failures)
     }
 
+    /// A running app that keeps selected items from being cleaned (their names or app IDs are its bundle ID or a
+    /// helper's), with the names to ask `AppQuitter` to quit and how many items it holds.
+    struct HoldingApp: Identifiable, Equatable {
+        let id: String
+        let name: String
+        var bundleIDs: [String]
+        var itemCount: Int
+    }
+
+    /// The apps running now that hold any of `items`, by name. Apple's and CLMM's own are never listed: `AppQuitter`
+    /// never asks them to quit, so their items stay skipped.
+    func appsHolding(_ items: Selection) -> [HoldingApp] {
+        var apps: [String: HoldingApp] = [:]
+        for (kind, item) in items where !kind.deletesPermanently {
+            let names = [item.url.lastPathComponent] + item.appIDs + (item.contents ?? []).map(\.url.lastPathComponent)
+            var counted = Set<String>()
+            for name in Set(names) {
+                let copies = appQuitter.copies(of: name)
+                // The app itself rather than a helper: the shortest bundle ID among the copies.
+                guard let main = copies.min(by: { ($0.bundleIdentifier ?? "").count < ($1.bundleIdentifier ?? "").count }),
+                      let id = main.bundleIdentifier?.lowercased() else { continue }
+                var app = apps[id] ?? HoldingApp(id: id, name: main.localizedName ?? id, bundleIDs: [], itemCount: 0)
+                if !app.bundleIDs.contains(name) { app.bundleIDs.append(name) }
+                if counted.insert(id).inserted { app.itemCount += 1 }
+                apps[id] = app
+            }
+        }
+        return apps.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// What keeps selected items from being cleaned right now: apps whose items they are, and programs running from
+    /// or working in them (a dev server in a project's node_modules).
+    struct Holders: Equatable {
+        var apps: [HoldingApp] = []
+        var programs: [RunningTools.Program] = []
+        var isEmpty: Bool { apps.isEmpty && programs.isEmpty }
+        /// The apps, then the programs, each name once.
+        var names: [String] {
+            var seen = Set<String>()
+            return (apps.map(\.name) + programs.map(\.name)).filter { seen.insert($0).inserted }
+        }
+    }
+
+    func holders(_ items: Selection) -> Holders {
+        Holders(apps: appsHolding(items), programs: RunningTools.programs(using: Self.folders(of: items)))
+    }
+
+    /// The folders of `items` a program could be running from: each item, or the parts a disk's Trash or a project's
+    /// caches are cleaned by. Items deleted for good aren't held back, so they aren't asked about.
+    nonisolated static func folders(of items: Selection) -> [String] {
+        items.filter { !$0.kind.deletesPermanently }.flatMap { _, item in
+            (item.contents?.map(\.url) ?? [item.url]).map(CleanupPlan.canonicalPath)
+        }
+    }
+
+    /// The line a clean's confirmation adds when apps or programs hold selected items, naming them; nil when none does.
+    static func holdingNote(_ holders: Holders) -> String? {
+        guard !holders.isEmpty else { return nil }
+        return String(localized: "In use by \(holders.names.formatted(.list(type: .and))): Clean skips those items. Quit Apps and Clean asks these apps and programs to quit first, so those go too; an app may ask you to save.")
+    }
+
     /// The selected items: all of them, or only those in `kinds` (a category cleaned on its own page).
     func selectedItems(in kinds: Set<JunkKind>?) -> Selection {
         guard let kinds else { return selectedItems }
@@ -170,11 +233,25 @@ final class JunkModel {
     }
 
     /// Removes the selected items, or only those in `kinds`; the rest of the selection stays as it was.
-    func clean(from module: Module = .cleanup, only kinds: Set<JunkKind>? = nil) async {
+    /// `quittingApps` first asks the apps holding selected items to quit (as their Quit command does, so they can ask to
+    /// save), so those items can go too; an app that doesn't quit in time keeps its items, skipped as usual.
+    func clean(from module: Module = .cleanup, only kinds: Set<JunkKind>? = nil, quittingApps: Bool = false) async {
         let items = selectedItems(in: kinds)
         guard !items.isEmpty, canStartOperation, let plan, let diskTrashPlan, let buildPlan, reviewIsCurrent() else { return }
         isCleaning = true
         progress = 0
+
+        var notQuit: [String] = []
+        if quittingApps {
+            let holders = holders(items)
+            if !holders.isEmpty {
+                currentItem = String(localized: "Quitting \(holders.names.formatted(.list(type: .and)))…")
+                let stillRunning = Set(await appQuitter.quitAll(holders.apps.flatMap(\.bundleIDs)))
+                notQuit = holders.apps.filter { !stillRunning.isDisjoint(with: $0.bundleIDs) }.map(\.name)
+                let stillGoing = await RunningTools.stop(holders.programs)
+                notQuit += Array(Set(stillGoing.map(\.name))).sorted()
+            }
+        }
 
         // An app may have started since the scan; its cache is in use again, so every item is checked again.
         // So may a browser or a developer tool whose cache it is, or a program working in or running from the folder
@@ -232,6 +309,10 @@ final class JunkModel {
         outcome.failures += inUse
 
         record(outcome, session: session.id, items: items, parts: parts, permanent: toDelete + fromDisks)
+        if !notQuit.isEmpty {
+            let note = String(localized: "\(notQuit.formatted(.list(type: .and))) didn't quit, so the items it uses were skipped.")
+            lastMessage = [lastMessage, note].compactMap { $0 }.joined(separator: " ")
+        }
         isCleaning = false
     }
 
@@ -250,6 +331,13 @@ final class JunkModel {
         }
         categories.removeAll { $0.items.isEmpty }
         selection.subtract(removed)
+        // What was skipped stays listed with why, but is no longer selected: Clean would only skip it again, and the
+        // figures should count only what can go. Selecting it again (with Quit Apps and Clean) tries once more.
+        let failed = Set(outcome.failures.map(\.url))
+        let skipped = categories.flatMap(\.items).filter { item in
+            failed.contains(item.url) || (item.contents?.contains { failed.contains($0.url) } ?? false)
+        }
+        selection.subtract(skipped.map(\.url))
         selection.formIntersection(categories.flatMap(\.items).map(\.url))
 
         // One vocabulary: "Moved to Trash" when nothing was deleted for good; "Cleaned" only when some was.

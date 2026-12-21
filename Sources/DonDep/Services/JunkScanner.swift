@@ -255,6 +255,9 @@ struct JunkScanner: Sendable {
     var userCacheFolder: URL?
     /// Finds Homebrew's download cache (`Homebrew.cacheFolder`); only runs brew by default when scanning the real home.
     var homebrewCache: @Sendable () -> String?
+    /// When the oldest running process of a tool started (`RunningTools.oldestStart`), for its session files. Only
+    /// asked of this Mac's processes when scanning the real home.
+    var oldestStart: @Sendable (String) -> Date?
     /// Where installed apps are looked for, to find the caches of Electron apps: /Applications only for the real home.
     var applicationFolders: [String]
     /// Lists the Trash of each external disk; only set by default when scanning the real home.
@@ -278,8 +281,10 @@ struct JunkScanner: Sendable {
         userCacheFolder = isRealHome ? FileFacts.userCacheFolder : nil
         if isRealHome {
             homebrewCache = { Homebrew.cacheFolder(home: homePath) }
+            oldestStart = { RunningTools.oldestStart(of: $0) }
         } else {
             homebrewCache = { nil }
+            oldestStart = { _ in nil }
         }
         applicationFolders = (isRealHome ? ["/Applications"] : []) + [homePath + "/Applications"]
         volumeTrash = isRealHome ? VolumeTrashScanner() : nil
@@ -538,6 +543,12 @@ struct JunkScanner: Sendable {
                     Candidate(kind: .aiTools, url: URL(filePath: $0), appIDs: tool.appIDs, tools: tool.tools)
                 }
             }
+            for location in tool.rebuilt {
+                found += Self.items(matching: location, in: home).map { Candidate(kind: .aiTools, url: URL(filePath: $0)) }
+            }
+            if let folder = tool.sessionFiles, let name = tool.tools.first {
+                found += sessionFiles(in: folder, home: home, tool: name)
+            }
             found += olderVersions(in: tool.bundledVersions, home: home)
             guard let versions = tool.versions, let active = AITool.activeVersion(versions, home: home) else { continue }
             found += FileSize.children(of: URL(filePath: home + "/" + versions.folder)).compactMap { url in
@@ -550,6 +561,22 @@ struct JunkScanner: Sendable {
             }
         }
         return found
+    }
+
+    /// Files a tool's sessions each make when they start, one item each, only those left from sessions that have ended:
+    /// one made since the tool's oldest running process started (a few seconds' margin) may be a running session's, so
+    /// it isn't junk and isn't listed. At clean time any still listed is held back if the tool runs again.
+    private func sessionFiles(in folder: String, home: String, tool: String) -> [Candidate] {
+        guard let base = Self.items(matching: folder, in: home).first, Self.isRealFolder(base) else { return [] }
+        let files = FileSize.children(of: URL(filePath: base)).map(CleanupPlan.canonicalPath)
+            .filter { Self.fileType($0) == S_IFREG && FileFacts.realPath($0) == $0 }
+        guard !files.isEmpty else { return [] }
+        let since = oldestStart(tool)?.addingTimeInterval(-5)
+        return files.compactMap { path in
+            let made = (try? FileManager.default.attributesOfItem(atPath: path)[.creationDate] as? Date) ?? .distantFuture
+            if let since, made >= since { return nil }
+            return Candidate(kind: .aiTools, url: URL(filePath: path))
+        }
     }
 
     /// Claude Code's folder in the shared temporary folder: one folder per project, each holding one folder per session

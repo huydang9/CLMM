@@ -221,17 +221,26 @@ struct AITool: Sendable {
     var versions: Versions? = nil
     /// Relative to the home folder: where an app keeps versions of the tool it bundles, one folder per version.
     var bundledVersions: String? = nil
+    /// Relative to the home folder: caches and logs the tool writes or fetches again whenever it needs them, so they go
+    /// even while it runs. Not held back, unlike `locations`.
+    var rebuilt: [String] = []
+    /// Relative to the home folder: a folder of files each session of the tool makes when it starts and reads until it
+    /// ends. Each file is its own item, held back while the tool runs only if made since its oldest running process
+    /// started; the others are left from sessions that have ended.
+    var sessionFiles: String? = nil
 
     static let all: [AITool] = [
         // stats-cache.json holds the totals /stats worked out from the chats, and statsig older versions' feature flags.
+        // Each session sources its shell snapshot before every command, so a running session's snapshot stays.
         AITool(name: "Claude Code", tools: ["claude"],
-               locations: [".claude/debug", ".claude/cache", ".claude/telemetry", ".claude/shell-snapshots", ".claude/stats-cache.json",
-                           ".claude/statsig"],
                versions: Versions(folder: ".local/share/claude/versions", activeLink: ".local/bin/claude"),
-               bundledVersions: "Library/Application Support/Claude/claude-code"),
-        // The ChatGPT app runs Codex too.
+               bundledVersions: "Library/Application Support/Claude/claude-code",
+               rebuilt: [".claude/debug", ".claude/cache", ".claude/telemetry", ".claude/stats-cache.json", ".claude/statsig"],
+               sessionFiles: ".claude/shell-snapshots"),
+        // The ChatGPT app runs Codex too. Its app caches are lists it fetches again; its temporary files are in use.
         AITool(name: "Codex", tools: ["codex"], appIDs: ["com.openai.codex", "com.openai.chat"],
-               locations: [".codex/tmp", ".codex/.tmp", ".codex/cache/codex_apps_tools", ".codex/cache/codex_apps_server_info"]),
+               locations: [".codex/tmp", ".codex/.tmp"],
+               rebuilt: [".codex/cache/codex_apps_tools", ".codex/cache/codex_apps_server_info"]),
         AITool(name: "Gemini", tools: ["gemini", "antigravity"], appIDs: ["com.google.antigravity"],
                locations: chromiumCaches(".gemini/antigravity-browser-profile") + [".gemini/tmp"]),
         AITool(name: "OpenCode", tools: ["opencode"], locations: [".local/share/opencode/log", ".cache/opencode"]),

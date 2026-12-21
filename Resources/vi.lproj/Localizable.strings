@@ -938,3 +938,12 @@
 "Updates are off in this build" = "Bản build này không có cập nhật";
 "CLMM %@ is available" = "Đã có CLMM %@";
 "Click to see what’s new and install it" = "Bấm để xem có gì mới và cài đặt";
+"Quit Apps and Clean" = "Tắt ứng dụng rồi dọn";
+"%@ didn't quit, so the items it uses were skipped." = "%@ không thoát nên các mục ứng dụng đó dùng đã được bỏ qua.";
+"Show Fewer" = "Thu gọn";
+"Show All %lld Items" = "Hiện tất cả %lld mục";
+"Open Category" = "Mở danh mục";
+"Expanded" = "Đang mở";
+"Collapsed" = "Đang thu gọn";
+"In use by %@: Clean skips those items. Quit Apps and Clean asks these apps and programs to quit first, so those go too; an app may ask you to save." = "Đang được dùng bởi %@: nút Dọn dẹp sẽ bỏ qua các mục đó. Tắt ứng dụng rồi dọn sẽ yêu cầu các ứng dụng và chương trình này thoát trước để dọn luôn các mục đó; ứng dụng có thể hỏi bạn lưu tài liệu.";
+"The last clean skipped these items; each one says why. Select them again to retry." = "Lần dọn trước đã bỏ qua các mục này; mỗi mục có ghi lý do. Chọn lại để thử lần nữa.";

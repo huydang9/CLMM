@@ -48,6 +48,18 @@ extension NSRunningApplication: QuittableApp {}
         return await waitUntilGone(bundleID, for: .seconds(2))
     }
 
+    /// Asks every copy of each of `bundleIDs` to quit at once and waits up to `patience` for them all, so one slow
+    /// app doesn't make the others wait their turn. Returns the IDs whose copies are still running.
+    func quitAll(_ bundleIDs: [String]) async -> [String] {
+        bundleIDs.flatMap(copies(of:)).forEach { $0.terminate() }
+        let clock = ContinuousClock()
+        let deadline = clock.now + patience
+        while bundleIDs.contains(where: { !copies(of: $0).isEmpty }), clock.now < deadline {
+            try? await Task.sleep(for: pollInterval)
+        }
+        return bundleIDs.filter { !copies(of: $0).isEmpty }
+    }
+
     private func waitUntilGone(_ bundleID: String, for limit: Duration) async -> Bool {
         let clock = ContinuousClock()
         let deadline = clock.now + limit

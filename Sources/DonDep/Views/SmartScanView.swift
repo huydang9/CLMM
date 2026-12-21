@@ -13,6 +13,8 @@ struct SmartScanView: View {
     var open: (Module) -> Void
 
     @State private var isConfirming = false
+    /// The apps holding selected junk when the confirmation opened, for Quit Apps and Clean.
+    @State private var holders = JunkModel.Holders()
     private let module = Module.smartScan
 
     private enum Phase { case intro, scanning, results, cleaning, done }
@@ -53,9 +55,12 @@ struct SmartScanView: View {
             footer
         }
         .confirmationDialog("Clean \(ByteFormat.string(junk.selectedSize)) of junk?", isPresented: $isConfirming) {
+            if !holders.isEmpty {
+                Button("Quit Apps and Clean", role: .destructive) { Task { await junk.clean(from: .smartScan, quittingApps: true) } }
+            }
             Button("Clean", role: .destructive) { Task { await junk.clean(from: .smartScan) } }
         } message: {
-            Text(verbatim: junk.confirmationMessage)
+            Text(verbatim: [junk.confirmationMessage, JunkModel.holdingNote(holders)].compactMap { $0 }.joined(separator: "\n\n"))
         }
     }
 
@@ -202,7 +207,10 @@ struct SmartScanView: View {
                 } else {
                     Button("Review Details") { open(.cleanup) }
                         .buttonStyle(HeroButtonStyle(kind: .light))
-                    Button("Clean") { if junk.reviewIsCurrent() { isConfirming = true } }
+                    Button("Clean") {
+                        holders = junk.holders(junk.selectedItems)
+                        if junk.reviewIsCurrent() { isConfirming = true }
+                    }
                         .buttonStyle(HeroButtonStyle(kind: .dark))
                         .keyboardShortcut(.defaultAction)
                         .disabled(junk.selection.isEmpty || junk.busyReport != nil)
