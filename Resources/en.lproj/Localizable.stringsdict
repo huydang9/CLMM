@@ -706,5 +706,21 @@
 			<string>%lld simulators hold apps and data</string>
 		</dict>
 	</dict>
+	<key>%lld emulators</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@emulators@</string>
+		<key>emulators</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld emulator</string>
+			<key>other</key>
+			<string>%lld emulators</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

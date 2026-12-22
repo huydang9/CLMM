@@ -467,6 +467,27 @@ final class JunkModel {
         busyReport = nil
     }
 
+    /// Wipes an Android emulator's data or deletes it, moving the files to the Trash (logged for Put Back).
+    func perform(_ action: AndroidEmulatorReport.Action, on emulator: AndroidEmulatorReport.Emulator) async {
+        guard canStartOperation, report(.androidEmulators)?.tool != nil else { return }
+        busyReport = .androidEmulators
+        busyRow = emulator.name
+        let name = emulator.name
+        let session = ActivitySession(module: .cleanup)
+        let outcome = await Task.detached { AndroidEmulatorReport().perform(action, on: name, session: session) }.value
+        reports = await Task.detached { JunkReport.collect() }.value
+        switch (outcome, action) {
+        case (.done, .wipeData):
+            lastMessage = String(localized: "Wiped \(emulator.displayName) (\(ByteFormat.string(emulator.dataSize))). Put it back from Activity if needed.")
+        case (.done, .delete):
+            lastMessage = String(localized: "Moved \(emulator.displayName) to the Trash (\(ByteFormat.string(emulator.size))). Put it back from Activity if needed.")
+        case (.refused(let reason), _): lastMessage = reason
+        case (.needsAdministrator, _), (.failed, _): lastMessage = String(localized: "CLMM couldn't change \(emulator.displayName).")
+        }
+        busyRow = nil
+        busyReport = nil
+    }
+
     /// Asks Time Machine to thin the local snapshots (`SnapshotReport.thin`), then says how many went and how many stay.
     func thinSnapshots() async {
         guard canStartOperation, let before = report(.localSnapshots), before.tool != nil, let request = before.thinRequest else { return }

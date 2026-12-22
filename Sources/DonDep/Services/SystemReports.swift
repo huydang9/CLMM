@@ -8,7 +8,7 @@ import os
 /// `tmutil`, `launchctl`), after its own confirmation, and the report is read again afterwards. Mail's downloads,
 /// when macOS hides them, get a row saying Full Disk Access is needed.
 struct JunkReport: Identifiable, Sendable {
-    enum Kind: String, Sendable { case docker, simulators, simulatorDevices, simulatorRuntimes, localSnapshots, launchAgents, mailDownloads }
+    enum Kind: String, Sendable { case docker, simulators, simulatorDevices, simulatorRuntimes, androidEmulators, localSnapshots, launchAgents, mailDownloads }
 
     let kind: Kind
     /// What it takes on disk, when the tool says.
@@ -26,6 +26,8 @@ struct JunkReport: Identifiable, Sendable {
     var unavailableSimulators = 0
     /// Simulators that can run and hold apps or data, each offered on its own.
     var simulators: [SimulatorReport.Simulator] = []
+    /// Android emulators, each offered on its own.
+    var emulators: [AndroidEmulatorReport.Emulator] = []
     /// Installed simulator runtimes, each offered on its own.
     var runtimes: [SimulatorReport.Runtime] = []
     /// Local snapshots listed, and the bytes `SnapshotReport.thin` asks Time Machine to free.
@@ -42,6 +44,7 @@ struct JunkReport: Identifiable, Sendable {
         case .simulators: String(localized: "Unavailable Simulators")
         case .simulatorDevices: String(localized: "Simulators")
         case .simulatorRuntimes: String(localized: "Simulator Runtimes")
+        case .androidEmulators: String(localized: "Android Emulators")
         case .localSnapshots: String(localized: "Time Machine Local Snapshots")
         case .mailDownloads: JunkKind.mailDownloads.title
         case .launchAgents: String(localized: "Launch Agents")
@@ -54,6 +57,7 @@ struct JunkReport: Identifiable, Sendable {
         case .simulators: "iphone.slash"
         case .simulatorDevices: "iphone"
         case .simulatorRuntimes: "square.stack.3d.up.fill"
+        case .androidEmulators: "iphone"
         case .localSnapshots: "clock.arrow.circlepath"
         case .mailDownloads: JunkKind.mailDownloads.symbol
         case .launchAgents: "gearshape.2.fill"
@@ -63,7 +67,7 @@ struct JunkReport: Identifiable, Sendable {
     /// Every report, each left out when its tool is missing, not running or has nothing to show. Read-only.
     static func collect(home: URL = FileFacts.userHome) -> [JunkReport] {
         [DockerReport.report(home: home)].compactMap { $0 } + SimulatorReport(home: home).reports()
-            + [SnapshotReport.report(), LaunchAgentManager(home: home).report(), MailDownloads.accessReport(home: home)].compactMap { $0 }
+            + [AndroidEmulatorReport(home: home).report(), SnapshotReport.report(), LaunchAgentManager(home: home).report(), MailDownloads.accessReport(home: home)].compactMap { $0 }
     }
 }
 

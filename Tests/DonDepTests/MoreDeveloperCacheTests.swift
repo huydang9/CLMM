@@ -17,6 +17,7 @@ private func developerHome() throws -> TemporaryDirectory {
                  ".gradle/daemon/8.10.2/daemon-123.out.log",
                  ".android/cache/sdkbin-1_abcd-repository2-3.xml",
                  ".dartServer/.analysis-driver/abc.resolved",
+                 ".pub-cache/hosted/pub.dev/http-1.2.2/lib/http.dart", ".pub-cache/git/cache/flutter_x-abc/HEAD",
                  ".hex/packages/hexpm/jason-1.4.4.tar",
                  ".ivy2/cache/org.scala-lang/scala-library/jars/scala-library-2.12.20.jar",
                  ".sbt/boot/scala-2.12.20/lib/scala-library.jar",
@@ -33,6 +34,7 @@ private func developerHome() throws -> TemporaryDirectory {
     try home.write(bytes: 20_000, to: ".gradle/daemon/8.14/daemon-456.out.log")
     for path in [".m2/settings.xml", ".m2/settings-security.xml", ".nuget/NuGet/NuGet.Config", ".gradle/gradle.properties",
                  ".android/debug.keystore", ".android/adbkey", ".android/avd/Pixel.avd/config.ini", ".hex/hex.config",
+                 ".pub-cache/bin/melos", ".pub-cache/global_packages/melos/pubspec.lock",
                  ".mix/archives/hex-2.1.1/hex-2.1.1/ebin/hex.app", ".ivy2/local/com.me/lib/1.0/jars/lib.jar",
                  ".sbt/1.0/global.sbt", ".gem/ruby/3.3.0/gems/rake-13.2.1/lib/rake.rb",
                  ".gem/ruby/3.3.0/specifications/rake-13.2.1.gemspec", "Library/Caches/ms-playwright/.links/abc123"] {
@@ -56,7 +58,7 @@ struct MoreDeveloperCacheTests {
         #expect(Set(items.keys) == [
             ".m2/repository", ".nuget/packages", ".local/share/NuGet/http-cache", ".gradle/caches/modules-2",
             ".gradle/caches/transforms-4", ".gradle/daemon/8.10.2", ".gradle/daemon/8.14", ".android/cache",
-            ".dartServer/.analysis-driver", ".hex/packages/hexpm", ".ivy2/cache", ".sbt/boot/scala-2.12.20",
+            ".dartServer/.analysis-driver", ".pub-cache/hosted", ".pub-cache/git", ".hex/packages/hexpm", ".ivy2/cache", ".sbt/boot/scala-2.12.20",
             ".gem/ruby/3.3.0/cache", ".gem/specs", ".cache/puppeteer/chrome/mac_arm-131.0.6778.85",
             ".cache/puppeteer/chrome-headless-shell/mac_arm-131.0.6778.85", "Library/Caches/ms-playwright/chromium-1140",
             ".cache/puppeteer/chrome/121.0.6167.85-chrome-mac-arm64.zip",
@@ -68,6 +70,7 @@ struct MoreDeveloperCacheTests {
             ".m2/repository": "Also holds what you installed with mvn install",
             ".nuget/packages": "Every project downloads it again", ".gradle/caches/modules-2": "Every project downloads it again",
             ".ivy2/cache": "Every project downloads it again",
+            ".pub-cache/hosted": "Every project downloads it again", ".pub-cache/git": "Every project downloads it again",
             ".cache/puppeteer/chrome/mac_arm-131.0.6778.85": "Tests need it installed again",
             "Library/Caches/ms-playwright/chromium-1140": "Tests need it installed again",
             // Daemon logs follow the log rule.
@@ -98,6 +101,7 @@ struct MoreDeveloperCacheTests {
         let home = try developerHome()
         let policy = RemovalPolicy(home: home.url)
         for path in [".m2", ".m2/settings.xml", ".m2/settings-security.xml", ".m2/repository/org", ".nuget", ".nuget/NuGet",
+                     ".pub-cache", ".pub-cache/bin/melos", ".pub-cache/global_packages", ".pub-cache/hosted/pub.dev",
                      ".gradle/gradle.properties", ".android", ".android/debug.keystore", ".android/adbkey", ".android/avd",
                      ".android/cache/sdkbin-1_abcd-repository2-3.xml", ".hex/hex.config", ".hex", ".mix/archives",
                      ".ivy2/local", ".ivy2", ".sbt/1.0", ".sbt", ".gem/ruby/3.3.0/gems", ".gem/ruby/3.3.0/specifications",

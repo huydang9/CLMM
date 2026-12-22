@@ -181,6 +181,12 @@ struct JunkScanner: Sendable {
                appIDs: ["com.google.android.studio"], owner: "Android SDK"),
         // The Dart analysis server's cached results (.analysis-driver and the like), rebuilt on the next analysis.
         Source(kind: .developerCaches, directory: ".dartServer", tools: dartTools, owner: "Dart"),
+        // The packages pub downloaded (from pub.dev and from Git), which every Dart and Flutter project reads in place
+        // until `pub get` downloads them again. Packages activated with `pub global` (bin, global_packages) stay.
+        Source(kind: .developerCaches, directory: ".pub-cache/hosted", isWholeFolder: true, tools: dartTools,
+               unselectedNote: sharedStoreNote, owner: "Dart"),
+        Source(kind: .developerCaches, directory: ".pub-cache/git", isWholeFolder: true, tools: dartTools,
+               unselectedNote: sharedStoreNote, owner: "Dart"),
         // Hex's package tarballs (~/.hex/packages/hexpm); projects keep their own copy in deps/. hex.config, with the
         // API key, and Mix's archives (Hex itself) stay.
         Source(kind: .developerCaches, directory: ".hex/packages", tools: ["mix"], owner: "Hex"),

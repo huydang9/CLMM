@@ -975,3 +975,19 @@
 "simctl couldn't change %@." = "simctl không thay đổi được %@.";
 "simctl deletes %@ (%@) for good, with its apps and data (%@). Xcode › Devices and Simulators can add it again." = "simctl xoá vĩnh viễn %@ (%@) cùng app và dữ liệu (%@). Có thể thêm lại trong Xcode › Devices and Simulators.";
 "simctl erases %@ (%@): its apps, their data and its settings go for good (%@). The simulator stays, ready to use as new." = "simctl xoá dữ liệu của %@ (%@): app, dữ liệu và cài đặt bị xoá vĩnh viễn (%@). Trình giả lập vẫn còn, dùng được như mới.";
+
+/* Android emulators */
+"%@ (%@) goes to the Trash with its data. Put it back from Activity if needed; Android Studio's Device Manager can make a new one." = "%@ (%@) sẽ vào Thùng rác cùng dữ liệu. Có thể khôi phục từ Hoạt động nếu cần; Device Manager của Android Studio tạo được máy ảo mới.";
+"%@'s data disk and snapshots (%@) go to the Trash, as Android Studio's Wipe Data does: the emulator starts again as new, without the apps you installed. Put them back from Activity if needed." = "Ổ dữ liệu và snapshot của %@ (%@) sẽ vào Thùng rác, như Wipe Data của Android Studio: máy ảo khởi động lại như mới, không còn các app bạn đã cài. Có thể khôi phục từ Hoạt động nếu cần.";
+"Android Emulators" = "Máy ảo Android";
+"CLMM couldn't change %@." = "CLMM không thể thay đổi %@.";
+"Each Android emulator keeps its own data disk with the apps you installed. Wipe Data empties it, as Android Studio does, and the emulator starts again as new; Delete removes the emulator. Both move the files to the Trash, so you can put them back from Activity." = "Mỗi máy ảo Android có ổ dữ liệu riêng chứa các app bạn đã cài. Xoá dữ liệu sẽ làm trống ổ này như Android Studio làm, máy ảo khởi động lại như mới; Xoá sẽ bỏ hẳn máy ảo. Cả hai đều chuyển tệp vào Thùng rác, nên có thể khôi phục từ Hoạt động.";
+"It has no data to wipe." = "Không có dữ liệu để xoá.";
+"Move this emulator to the Trash" = "Chuyển máy ảo này vào Thùng rác";
+"Moved %@ to the Trash (%@). Put it back from Activity if needed." = "Đã chuyển %@ vào Thùng rác (%@). Có thể khôi phục từ Hoạt động nếu cần.";
+"The emulator is running. Close it first." = "Máy ảo đang chạy. Hãy đóng nó trước.";
+"This emulator can't be named safely." = "Tên máy ảo này không an toàn để xử lý.";
+"Wipe %@'s data?" = "Xoá dữ liệu của %@?";
+"Wipe Data" = "Xoá dữ liệu";
+"Wipe its data, as Android Studio does; the emulator stays" = "Xoá dữ liệu như Android Studio làm; máy ảo vẫn được giữ";
+"Wiped %@ (%@). Put it back from Activity if needed." = "Đã xoá dữ liệu %@ (%@). Có thể khôi phục từ Hoạt động nếu cần.";

@@ -618,5 +618,19 @@
 			<string>%lld trình giả lập chứa app và dữ liệu</string>
 		</dict>
 	</dict>
+	<key>%lld emulators</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@emulators@</string>
+		<key>emulators</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld máy ảo</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

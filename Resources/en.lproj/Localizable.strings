@@ -975,3 +975,19 @@
 "simctl couldn't change %@." = "simctl couldn't change %@.";
 "simctl deletes %@ (%@) for good, with its apps and data (%@). Xcode › Devices and Simulators can add it again." = "simctl deletes %@ (%@) for good, with its apps and data (%@). Xcode › Devices and Simulators can add it again.";
 "simctl erases %@ (%@): its apps, their data and its settings go for good (%@). The simulator stays, ready to use as new." = "simctl erases %@ (%@): its apps, their data and its settings go for good (%@). The simulator stays, ready to use as new.";
+
+/* Android emulators */
+"%@ (%@) goes to the Trash with its data. Put it back from Activity if needed; Android Studio's Device Manager can make a new one." = "%@ (%@) goes to the Trash with its data. Put it back from Activity if needed; Android Studio's Device Manager can make a new one.";
+"%@'s data disk and snapshots (%@) go to the Trash, as Android Studio's Wipe Data does: the emulator starts again as new, without the apps you installed. Put them back from Activity if needed." = "%@'s data disk and snapshots (%@) go to the Trash, as Android Studio's Wipe Data does: the emulator starts again as new, without the apps you installed. Put them back from Activity if needed.";
+"Android Emulators" = "Android Emulators";
+"CLMM couldn't change %@." = "CLMM couldn't change %@.";
+"Each Android emulator keeps its own data disk with the apps you installed. Wipe Data empties it, as Android Studio does, and the emulator starts again as new; Delete removes the emulator. Both move the files to the Trash, so you can put them back from Activity." = "Each Android emulator keeps its own data disk with the apps you installed. Wipe Data empties it, as Android Studio does, and the emulator starts again as new; Delete removes the emulator. Both move the files to the Trash, so you can put them back from Activity.";
+"It has no data to wipe." = "It has no data to wipe.";
+"Move this emulator to the Trash" = "Move this emulator to the Trash";
+"Moved %@ to the Trash (%@). Put it back from Activity if needed." = "Moved %@ to the Trash (%@). Put it back from Activity if needed.";
+"The emulator is running. Close it first." = "The emulator is running. Close it first.";
+"This emulator can't be named safely." = "This emulator can't be named safely.";
+"Wipe %@'s data?" = "Wipe %@'s data?";
+"Wipe Data" = "Wipe Data";
+"Wipe its data, as Android Studio does; the emulator stays" = "Wipe its data, as Android Studio does; the emulator stays";
+"Wiped %@ (%@). Put it back from Activity if needed." = "Wiped %@ (%@). Put it back from Activity if needed.";

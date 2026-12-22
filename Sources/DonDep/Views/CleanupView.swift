@@ -153,6 +153,7 @@ struct CleanupView: View {
         case .deleteSimulators: await model.deleteUnavailableSimulators()
         case .deleteRuntime(let runtime): await model.deleteRuntime(runtime)
         case .simulator(let action, let simulator): await model.perform(action, on: simulator)
+        case .android(let action, let emulator): await model.perform(action, on: emulator)
         case .thinSnapshots: await model.thinSnapshots()
         }
     }
@@ -829,6 +830,7 @@ enum ReportAction: Identifiable {
     case deleteSimulators(count: Int, size: Int64)
     case deleteRuntime(SimulatorReport.Runtime)
     case simulator(SimulatorReport.DeviceAction, SimulatorReport.Simulator)
+    case android(AndroidEmulatorReport.Action, AndroidEmulatorReport.Emulator)
     case thinSnapshots(request: Int64)
 
     var id: String {
@@ -837,6 +839,7 @@ enum ReportAction: Identifiable {
         case .deleteSimulators: "simulators"
         case .deleteRuntime(let runtime): "runtime-\(runtime.identifier)"
         case .simulator(let action, let simulator): "simulator-\(action.verb)-\(simulator.udid)"
+        case .android(let action, let emulator): "android-\(action)-\(emulator.name)"
         case .thinSnapshots: "snapshots"
         }
     }
@@ -850,6 +853,8 @@ enum ReportAction: Identifiable {
         case .deleteRuntime(let runtime): String(localized: "Delete the \(runtime.name) runtime?")
         case .simulator(.erase, let simulator): String(localized: "Erase \(simulator.name)?")
         case .simulator(.delete, let simulator): String(localized: "Delete \(simulator.name)?")
+        case .android(.wipeData, let emulator): String(localized: "Wipe \(emulator.displayName)'s data?")
+        case .android(.delete, let emulator): String(localized: "Move \(emulator.displayName) to the Trash?")
         case .thinSnapshots: String(localized: "Thin Time Machine's local snapshots?")
         }
     }
@@ -863,6 +868,8 @@ enum ReportAction: Identifiable {
         case .deleteRuntime: String(localized: "Delete Runtime")
         case .simulator(.erase, _): String(localized: "Erase Simulator")
         case .simulator(.delete, _): String(localized: "Delete Simulator")
+        case .android(.wipeData, _): String(localized: "Wipe Data")
+        case .android(.delete, _): String(localized: "Move to Trash")
         case .thinSnapshots: String(localized: "Thin Snapshots")
         }
     }
@@ -883,6 +890,10 @@ enum ReportAction: Identifiable {
             String(localized: "simctl erases \(simulator.name) (\(simulator.system)): its apps, their data and its settings go for good (\(ByteFormat.string(simulator.size))). The simulator stays, ready to use as new.")
         case .simulator(.delete, let simulator):
             String(localized: "simctl deletes \(simulator.name) (\(simulator.system)) for good, with its apps and data (\(ByteFormat.string(simulator.size))). Xcode › Devices and Simulators can add it again.")
+        case .android(.wipeData, let emulator):
+            String(localized: "\(emulator.displayName)'s data disk and snapshots (\(ByteFormat.string(emulator.dataSize))) go to the Trash, as Android Studio's Wipe Data does: the emulator starts again as new, without the apps you installed. Put them back from Activity if needed.")
+        case .android(.delete, let emulator):
+            String(localized: "\(emulator.displayName) (\(ByteFormat.string(emulator.size))) goes to the Trash with its data. Put it back from Activity if needed; Android Studio's Device Manager can make a new one.")
         case .thinSnapshots(let request):
             String(localized: "Time Machine deletes older local snapshots for good to free up to \(ByteFormat.string(request)), keeping the ones it still needs. They can't be put back. Backups on your backup disk stay.")
         }
@@ -968,9 +979,26 @@ private struct ReportSection: View {
         case .simulatorDevices:
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(report.simulators) { simulator in
-                    SimulatorRow(simulator: simulator, isBusy: busyRow == simulator.udid, isEnabled: busy == nil) { action in
-                        confirm(.simulator(action, simulator))
-                    }
+                    DeviceRow(name: simulator.name, size: simulator.size, system: simulator.system, lastUsed: simulator.lastBooted,
+                              isRunning: !simulator.isShutDown, isBusy: busyRow == simulator.udid, isEnabled: busy == nil,
+                              emptyHelp: String(localized: "Erase its apps and data; the simulator stays"),
+                              deleteHelp: String(localized: "Delete this simulator with simctl"),
+                              runningHelp: String(localized: "It is running. Shut it down first."),
+                              empty: { confirm(.simulator(.erase, simulator)) }, delete: { confirm(.simulator(.delete, simulator)) })
+                }
+            }
+            .padding(.leading, 64)
+            .padding(.trailing, 10)
+            .padding(.bottom, 8)
+        case .androidEmulators:
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(report.emulators) { emulator in
+                    DeviceRow(name: emulator.displayName, size: emulator.size, system: emulator.system, lastUsed: emulator.lastUsed,
+                              isRunning: emulator.isRunning, isBusy: busyRow == emulator.name, isEnabled: busy == nil,
+                              emptyHelp: String(localized: "Wipe its data, as Android Studio does; the emulator stays"),
+                              deleteHelp: String(localized: "Move this emulator to the Trash"),
+                              runningHelp: String(localized: "The emulator is running. Close it first."),
+                              empty: { confirm(.android(.wipeData, emulator)) }, delete: { confirm(.android(.delete, emulator)) })
                 }
             }
             .padding(.leading, 64)
@@ -1060,20 +1088,29 @@ private struct RuntimeRow: View {
     }
 }
 
-/// One simulator that holds apps or data: its name, system, size and last use, with Erase and Delete.
-private struct SimulatorRow: View {
-    let simulator: SimulatorReport.Simulator
+/// One simulator or emulator that holds apps or data: its name, system, size and last use, with a button that empties
+/// it (it stays) and one that deletes it.
+private struct DeviceRow: View {
+    let name: String
+    let size: Int64
+    let system: String?
+    let lastUsed: Date?
+    let isRunning: Bool
     let isBusy: Bool
     let isEnabled: Bool
-    let act: (SimulatorReport.DeviceAction) -> Void
+    let emptyHelp: String
+    let deleteHelp: String
+    let runningHelp: String
+    let empty: () -> Void
+    let delete: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(verbatim: simulator.name).font(.app(12, .semibold)).lineLimit(1)
+                    Text(verbatim: name).font(.app(12, .semibold)).lineLimit(1)
                     Spacer(minLength: 4)
-                    Text(ByteFormat.string(simulator.size)).font(.app(11, .medium)).monospacedDigit()
+                    Text(ByteFormat.string(size)).font(.app(11, .medium)).monospacedDigit()
                         .foregroundStyle(.inkSecondary).fixedSize()
                 }
                 Text(verbatim: detail).font(.app(10)).foregroundStyle(.inkTertiary).lineLimit(1)
@@ -1081,29 +1118,26 @@ private struct SimulatorRow: View {
             if isBusy {
                 ProgressView().controlSize(.small).frame(width: 76)
             } else {
-                button(.erase, symbol: "arrow.clockwise.circle", help: String(localized: "Erase its apps and data; the simulator stays"),
-                       label: String(localized: "Erase…"))
-                button(.delete, symbol: "trash", help: String(localized: "Delete this simulator with simctl"),
-                       label: String(localized: "Delete…"))
+                button("arrow.clockwise.circle", help: emptyHelp, label: String(localized: "Erase…"), action: empty)
+                button("trash", help: deleteHelp, label: String(localized: "Delete…"), action: delete)
             }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
     }
 
-    private func button(_ action: SimulatorReport.DeviceAction, symbol: String, help: String, label: String) -> some View {
-        Button { act(action) } label: { TablerIcon(symbol).font(.app(11, .semibold)) }
+    private func button(_ symbol: String, help: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { TablerIcon(symbol).font(.app(11, .semibold)) }
             .buttonStyle(PillButtonStyle())
             .fixedSize()
-            .disabled(!isEnabled || !simulator.isShutDown)
-            .help(Text(verbatim: simulator.isShutDown ? help : String(localized: "It is running. Shut it down first.")))
+            .disabled(!isEnabled || isRunning)
+            .help(Text(verbatim: isRunning ? runningHelp : help))
             .accessibilityLabel(Text(verbatim: label))
     }
 
     private var detail: String {
-        let used = simulator.lastBooted.map { String(localized: "Last opened \(ListDate.string($0))") }
-        let state = simulator.isShutDown ? nil : String(localized: "Running")
-        return [simulator.system, used, state].compactMap { $0 }.joined(separator: " · ")
+        let used = lastUsed.map { String(localized: "Last opened \(ListDate.string($0))") }
+        return [system, used, isRunning ? String(localized: "Running") : nil].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

@@ -226,6 +226,13 @@ enum PreviewFixtures {
                        SimulatorReport.Simulator(udid: "0F31B136-4CBA-43EA-9124-ED49A37317C5", name: "iPad Pro 13-inch (M5)", system: "iPadOS 26.5",
                                                  size: 7_120_000_000, lastBooted: nil, isShutDown: true),
                    ]),
+        JunkReport(kind: .androidEmulators, size: 2_140_000_000, detail: String(localized: "\(1) emulators"),
+                   help: AndroidEmulatorReport.advice, emulators: [
+                       AndroidEmulatorReport.Emulator(name: "Pixel_9_API_36", displayName: "Pixel 9 API 36", system: "Android 36",
+                                                      folder: URL(filePath: "/tmp/Pixel_9_API_36.avd"), size: 2_140_000_000,
+                                                      dataSize: 2_110_000_000, lastUsed: .now.addingTimeInterval(-22 * 86_400),
+                                                      isRunning: false),
+                   ], tool: AndroidEmulatorReport.folder),
         JunkReport(kind: .simulators, size: 6_830_000_000, detail: String(localized: "\(3) simulators can no longer run"),
                    help: ["iPhone 14 (iOS 16.4), iPad Air (iOS 17.0), Apple Watch Series 8", SimulatorReport.simulatorAdvice]
                        .joined(separator: "\n"), unavailableSimulators: 3),
