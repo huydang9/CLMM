@@ -774,7 +774,8 @@ struct ChatHistoryTests {
 
         let items = ChatHistoryScanner(home: home.url, exclusions: .none).scan()
         let paths = Set(items.map { CleanupPlan.canonicalPath($0.url) })
-        #expect(paths == Set(["\(project)/\(old).jsonl", "\(project)/\(old)", "\(project)/\(recent)",
+        // Ten days unused: its agents' folder and, past a week, the conversation too; today's session stays.
+        #expect(paths == Set(["\(project)/\(old).jsonl", "\(project)/\(old)", "\(project)/\(recent)", "\(project)/\(recent).jsonl",
                               ".claude-work/projects/-Users-me-x/\(old)"].map { CleanupPlan.canonicalPath(home.path($0)) }))
         #expect(items.allSatisfy { !$0.selectedByDefault && $0.fingerprint != nil })
         let chat = try #require(items.first { $0.name == "\(old).jsonl" })
@@ -785,6 +786,11 @@ struct ChatHistoryTests {
         #expect(session.displayName == "Fix the build")
         #expect(session.note?.hasPrefix("Agent chats and tool output, 40 days unused") == true)
         #expect(items.contains { $0.owner == "Claude Code (.claude-work) · -Users-me-x" })
+        // A title Claude Code gave the session comes first.
+        try home.write(bytes: 10, to: "\(project)/\(recent)/custom-title.json", modified: weekAgo,
+                       text: #"{"customTitle":"Branched session (Branch 2)","by":"auto"}"#)
+        #expect(ChatHistoryScanner(home: home.url, exclusions: .none).scan().first { $0.name == recent }?.displayName
+                == "Branched session (Branch 2)")
 
         // A session a running program works in is left out.
         let inUse = PathsInUse([CleanupPlan.canonicalPath(home.path("\(project)/\(recent)/tool-results"))])
@@ -1015,6 +1021,47 @@ struct CursorAndClaudeCacheTests {
         #expect(policy.check(home.path("\(versions)/2025.08.25-896bbe1"), scope: .junk, reviewed: nil) == nil)
         #expect(policy.check(home.path("\(versions)/2025.09.18-7ae6800"), scope: .junk, reviewed: nil) == .outsideAllowedFolders)
         #expect(policy.check(home.path(".cursor/cli-config.json"), scope: .junk, reviewed: nil) == .outsideAllowedFolders)
+    }
+
+    @Test func offersCodexsPreviousPackagesButNeverTheCurrentOnes() async throws {
+        let home = try TemporaryDirectory()
+        for package in ["standalone", "app-server-daemon"] {
+            let releases = ".codex/packages/\(package)/releases"
+            for version in ["0.178.0-aarch64-apple-darwin", "0.179.0-aarch64-apple-darwin"] {
+                try home.write(bytes: 60_000, to: "\(releases)/\(version)/codex", modified: monthAgo)
+            }
+            try FileManager.default.createSymbolicLink(atPath: home.path(".codex/packages/\(package)/current").path,
+                                                       withDestinationPath: home.path("\(releases)/0.179.0-aarch64-apple-darwin").path)
+        }
+        let ai = try #require(await JunkScanner(home: home.url).scan().first { $0.kind == .aiTools }).items
+        #expect(Set(ai.map { CleanupPlan.canonicalPath($0.url) }) == Set(["standalone", "app-server-daemon"].map {
+            CleanupPlan.canonicalPath(home.path(".codex/packages/\($0)/releases/0.178.0-aarch64-apple-darwin"))
+        }))
+        // Held while Codex or its app runs: an older process may still use the version it started with.
+        let running = allItems(await JunkScanner(home: home.url, runningBundleIDs: ["com.openai.codex"]).scan())
+        #expect(running.filter { $0.name.hasPrefix("0.178") }.allSatisfy { $0.note == "App is running" })
+    }
+
+    @Test func listsCodexChatsUnusedForAWeek() throws {
+        let home = try TemporaryDirectory()
+        let old = ".codex/sessions/2026/11/28/rollout-2026-11-28T18-44-57-01a221f9-0453-7d21-bff9-d86b840e284a.jsonl"
+        let lines = [
+            #"{"type":"session_meta","payload":{"id":"x","cwd":"/Users/me/work/okdisplay"}}"#,
+            #"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>\n</environment_context>"}]}}"#,
+            #"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Fix the login page\nplease"}]}}"#,
+        ]
+        try home.write(bytes: 40_000, to: old, modified: Date.now.addingTimeInterval(-10 * 86_400), text: lines.joined(separator: "\n"))
+        try home.write(bytes: 40_000, to: ".codex/sessions/2026/12/21/rollout-2026-12-21T10-00-00-aaaa.jsonl")
+        try home.write(bytes: 40_000, to: ".codex/archived_sessions/rollout-2026-08-22T15-08-08-bbbb.jsonl", modified: Date.now.addingTimeInterval(-60 * 86_400))
+        try home.write(bytes: 40_000, to: ".codex/sessions/2026/11/28/notes.jsonl", modified: Date.now.addingTimeInterval(-60 * 86_400))
+
+        let items = ChatHistoryScanner(home: home.url, exclusions: .none).scan()
+        #expect(Set(items.map(\.name)) == ["rollout-2026-11-28T18-44-57-01a221f9-0453-7d21-bff9-d86b840e284a.jsonl",
+                                           "rollout-2026-08-22T15-08-08-bbbb.jsonl"])
+        let chat = try #require(items.first { $0.url.path.contains("/sessions/") })
+        #expect(chat.displayName == "Fix the login page")
+        #expect(chat.owner == "Codex · okdisplay")
+        #expect(!chat.selectedByDefault && chat.note?.hasSuffix("It can't be resumed once removed.") == true)
     }
 
     @Test func activeVersionIsTheVersionTheLinkLeadsInto() throws {

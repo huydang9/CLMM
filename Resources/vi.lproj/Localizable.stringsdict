@@ -604,5 +604,19 @@
 			<string>%lld thư mục bộ nhớ đệm</string>
 		</dict>
 	</dict>
+	<key>%lld simulators hold apps and data</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@simulators@</string>
+		<key>simulators</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld trình giả lập chứa app và dữ liệu</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

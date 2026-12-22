@@ -8,7 +8,7 @@ import os
 /// `tmutil`, `launchctl`), after its own confirmation, and the report is read again afterwards. Mail's downloads,
 /// when macOS hides them, get a row saying Full Disk Access is needed.
 struct JunkReport: Identifiable, Sendable {
-    enum Kind: String, Sendable { case docker, simulators, simulatorRuntimes, localSnapshots, launchAgents, mailDownloads }
+    enum Kind: String, Sendable { case docker, simulators, simulatorDevices, simulatorRuntimes, localSnapshots, launchAgents, mailDownloads }
 
     let kind: Kind
     /// What it takes on disk, when the tool says.
@@ -17,10 +17,15 @@ struct JunkReport: Identifiable, Sendable {
     let detail: String
     /// The tooltip: what is there and how to free it.
     let help: String
-    /// Docker's build cache no build is using, which `DockerReport.pruneBuildCache` asks Docker to remove.
+    /// Docker's build cache no build is using, which `DockerReport.prune(.buildCache)` asks Docker to remove.
     var buildCache: Int64? = nil
+    /// Images no container uses and stopped containers, each `DockerReport.prune` asks Docker to remove.
+    var unusedImages: Int64? = nil
+    var stoppedContainers: Int64? = nil
     /// Simulators that can no longer run, which `SimulatorReport.deleteUnavailable` asks `simctl` to delete.
     var unavailableSimulators = 0
+    /// Simulators that can run and hold apps or data, each offered on its own.
+    var simulators: [SimulatorReport.Simulator] = []
     /// Installed simulator runtimes, each offered on its own.
     var runtimes: [SimulatorReport.Runtime] = []
     /// Local snapshots listed, and the bytes `SnapshotReport.thin` asks Time Machine to free.
@@ -35,6 +40,7 @@ struct JunkReport: Identifiable, Sendable {
         switch kind {
         case .docker: String(localized: "Docker")
         case .simulators: String(localized: "Unavailable Simulators")
+        case .simulatorDevices: String(localized: "Simulators")
         case .simulatorRuntimes: String(localized: "Simulator Runtimes")
         case .localSnapshots: String(localized: "Time Machine Local Snapshots")
         case .mailDownloads: JunkKind.mailDownloads.title
@@ -46,6 +52,7 @@ struct JunkReport: Identifiable, Sendable {
         switch kind {
         case .docker: "server.rack"
         case .simulators: "iphone.slash"
+        case .simulatorDevices: "iphone"
         case .simulatorRuntimes: "square.stack.3d.up.fill"
         case .localSnapshots: "clock.arrow.circlepath"
         case .mailDownloads: JunkKind.mailDownloads.symbol
@@ -162,18 +169,40 @@ enum DockerReport {
         guard total > 0 else { return nil }
         let reclaimable = usage.reduce(0) { $0 + $1.reclaimable }
         let lines = usage.map { "\(localizedType($0.type)): \(ByteFormat.string($0.size))" }
-        let buildCache = usage.first { $0.type == "Build Cache" }?.reclaimable ?? 0
+        // Offered only from 1 MB: Docker's figures below that are rounding.
+        func offered(_ type: String) -> Int64? {
+            let bytes = usage.first { $0.type == type }?.reclaimable ?? 0
+            return bytes >= 1_000_000 ? bytes : nil
+        }
         return JunkReport(kind: .docker, size: total,
                           detail: String(localized: "\(ByteFormat.string(reclaimable)) reclaimable"),
-                          help: (lines + [advice]).joined(separator: "\n"), buildCache: buildCache > 0 ? buildCache : nil, tool: docker)
+                          help: (lines + [advice]).joined(separator: "\n"), buildCache: offered("Build Cache"),
+                          unusedImages: offered("Images"), stoppedContainers: offered("Containers"), tool: docker)
     }
 
-    /// Asks Docker to remove all build cache no build is using (`docker builder prune --all --force`): builds make it
-    /// again, only slower the first time. Images, containers and volumes are never touched. Returns what Docker says it
-    /// freed, 0 when it doesn't say, nil when it fails or takes over 10 minutes.
-    static func pruneBuildCache(docker: String) -> Int64? {
-        guard let output = CommandRunner.run(docker, ["builder", "prune", "--all", "--force"], timeout: 600) else { return nil }
-        return reclaimed(output) ?? 0
+    /// What CLMM may ask Docker to remove. Volumes never: they hold databases and other data no download brings back.
+    enum Prune: Sendable {
+        /// All build cache no build is using: builds make it again, only slower the first time.
+        case buildCache
+        /// Every image no container, running or stopped, uses (`docker image prune --all`): pulled again when needed.
+        case unusedImages
+        /// Stopped containers, with whatever they wrote inside themselves; their images and volumes stay.
+        case stoppedContainers
+
+        var arguments: [String] {
+            switch self {
+            case .buildCache: ["builder", "prune", "--all", "--force"]
+            case .unusedImages: ["image", "prune", "--all", "--force"]
+            case .stoppedContainers: ["container", "prune", "--force"]
+            }
+        }
+    }
+
+    /// Asks Docker to remove one kind of unused data. Returns what Docker says it freed, 0 when it doesn't say, nil
+    /// when it fails or takes over 10 minutes.
+    static func prune(_ target: Prune, docker: String, runner: CommandRunner.Runner = CommandRunner.live) -> Int64? {
+        guard let result = runner(docker, target.arguments, 600), result.status == 0 else { return nil }
+        return reclaimed(result.output) ?? 0
     }
 
     /// The total on the last line, "Total:\t3.64GB" (or "Total reclaimed space: 3.64GB" from older versions).
@@ -184,7 +213,7 @@ enum DockerReport {
     }
 
     static var advice: String {
-        String(localized: "Docker keeps this in its own disk image. CLMM can ask Docker to remove the build cache, which builds make again; images, containers and volumes stay. For unused images, run docker image prune or use Troubleshoot → Clean / Purge data in Docker Desktop.")
+        String(localized: "Docker keeps this in its own disk image, which gives the space back to macOS once Docker frees it. CLMM can ask Docker to remove the build cache, images no container uses and stopped containers. Volumes always stay, since they hold data: remove the ones you don't need in Docker itself.")
     }
 
     static func localizedType(_ type: String) -> String {

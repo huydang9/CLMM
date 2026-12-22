@@ -225,6 +225,25 @@ struct SystemReportTests {
         #expect(DockerReport.reclaimed("") == nil)
     }
 
+    @Test func prunesOnlyWhatItIsAskedAndNeverVolumes() {
+        let docker = "/opt/homebrew/bin/docker"
+        let expected: [(DockerReport.Prune, [String])] = [
+            (.buildCache, ["builder", "prune", "--all", "--force"]),
+            (.unusedImages, ["image", "prune", "--all", "--force"]),
+            (.stoppedContainers, ["container", "prune", "--force"]),
+        ]
+        for (target, arguments) in expected {
+            let tools = FakeTools()
+            tools.answer(arguments, output: "Deleted Images:\nabc\n\nTotal reclaimed space: 5.9GB\n")
+            #expect(DockerReport.prune(target, docker: docker, runner: tools.runner) == 5_900_000_000)
+            #expect(tools.calls == [[docker] + arguments])
+            #expect(!arguments.contains("volume") && !arguments.contains("system"))
+        }
+        let failing = FakeTools()
+        failing.answer(["image", "prune", "--all", "--force"], status: 1, error: "Cannot connect to the Docker daemon")
+        #expect(DockerReport.prune(.unusedImages, docker: docker, runner: failing.runner) == nil)
+    }
+
     @Test func parsesDockerSystemDf() {
         let output = "Images\t4.585GB\t358.6MB (7%)\nContainers\t405.5kB\t0B (0%)\nLocal Volumes\t941.7MB\t732.2MB (77%)\n"
             + "Build Cache\t6.583GB\t3.321GB\nWARNING: something\tlots\tmore\n"

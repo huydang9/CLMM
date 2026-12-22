@@ -690,5 +690,21 @@
 			<string>%lld cache folders</string>
 		</dict>
 	</dict>
+	<key>%lld simulators hold apps and data</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@simulators@</string>
+		<key>simulators</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld simulator holds apps and data</string>
+			<key>other</key>
+			<string>%lld simulators hold apps and data</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

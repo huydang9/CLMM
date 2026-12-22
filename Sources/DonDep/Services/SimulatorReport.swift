@@ -20,6 +20,25 @@ struct SimulatorReport: Sendable {
         /// The runtime identifier it runs on, `com.apple.CoreSimulator.SimRuntime.iOS-26-5`.
         let runtime: String
         let isAvailable: Bool
+        /// "Shutdown", "Booted"…; only a shut-down simulator is erased or deleted.
+        var state = "Shutdown"
+        var lastBooted: Date? = nil
+
+        var isShutDown: Bool { state == "Shutdown" }
+    }
+
+    /// A simulator that can still run, with what its apps and data take: offered to erase (it stays, empty, as new) or
+    /// to delete.
+    struct Simulator: Identifiable, Equatable, Sendable {
+        let udid: String
+        let name: String
+        /// "iOS 26.5", from its runtime identifier.
+        let system: String
+        let size: Int64
+        let lastBooted: Date?
+        let isShutDown: Bool
+
+        var id: String { udid }
     }
 
     struct Runtime: Identifiable, Equatable, Sendable {
@@ -43,6 +62,8 @@ struct SimulatorReport: Sendable {
         var runtimes: [Runtime]
         /// What the unavailable simulators' folders take on disk.
         var unavailableSize: Int64 = 0
+        /// The simulators that can run, largest first, with their folders' sizes.
+        var simulators: [Simulator] = []
 
         var unavailable: [Device] { devices.filter { !$0.isAvailable } }
     }
@@ -76,12 +97,24 @@ struct SimulatorReport: Sendable {
         let runtimes = runner(Self.xcrun, ["simctl", "runtime", "list", "-j"], 30)
             .flatMap { $0.status == 0 ? Self.parseRuntimes($0.output) : nil } ?? []
         var listing = Listing(devices: devices, runtimes: Self.counting(devices, in: runtimes))
-        listing.unavailableSize = listing.unavailable.reduce(0) { total, device in
-            let folder = home.appending(path: Self.devicesFolder).appending(path: device.udid, directoryHint: .isDirectory)
-            return total + (FileSize.isDirectory(folder) ? FileSize.allocatedSize(of: folder) : 0)
+        let sizes = Dictionary(devices.map { ($0.udid, size(of: $0)) }, uniquingKeysWith: { first, _ in first })
+        listing.unavailableSize = listing.unavailable.reduce(0) { $0 + (sizes[$1.udid] ?? 0) }
+        listing.simulators = devices.filter(\.isAvailable).map { device in
+            Simulator(udid: device.udid, name: device.name, system: Self.system(of: device.runtime), size: sizes[device.udid] ?? 0,
+                      lastBooted: device.lastBooted, isShutDown: device.isShutDown)
         }
+        .sorted { $0.size != $1.size ? $0.size > $1.size : $0.udid < $1.udid }
         return listing
     }
+
+    /// What a simulator's folder takes on disk: its apps, their data and the system's own files for it.
+    private func size(of device: Device) -> Int64 {
+        let folder = home.appending(path: Self.devicesFolder).appending(path: device.udid, directoryHint: .isDirectory)
+        return FileSize.isDirectory(folder) ? FileSize.allocatedSize(of: folder) : 0
+    }
+
+    /// A simulator that has never had an app installed takes about 20 MB; those aren't worth listing.
+    static let listedSimulatorSize: Int64 = 100_000_000
 
     /// The simulators and runtimes rows, each left out when there is nothing to show.
     func reports() -> [JunkReport] {
@@ -95,6 +128,12 @@ struct SimulatorReport: Sendable {
                                       help: [names.joined(separator: ", "), Self.simulatorAdvice].joined(separator: "\n"),
                                       unavailableSimulators: unavailable.count, tool: Self.xcrun))
         }
+        let large = listing.simulators.filter { $0.size >= Self.listedSimulatorSize }
+        if !large.isEmpty {
+            reports.append(JunkReport(kind: .simulatorDevices, size: large.reduce(0) { $0 + $1.size },
+                                      detail: String(localized: "\(large.count) simulators hold apps and data"),
+                                      help: Self.devicesAdvice, simulators: large, tool: Self.xcrun))
+        }
         if !listing.runtimes.isEmpty {
             let runtimes = listing.runtimes.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             reports.append(JunkReport(kind: .simulatorRuntimes, size: runtimes.reduce(0) { $0 + $1.size },
@@ -107,6 +146,10 @@ struct SimulatorReport: Sendable {
 
     static var simulatorAdvice: String {
         String(localized: "These simulators' runtimes are gone or no longer supported by this Xcode, so they can't start again. CLMM can ask simctl to delete them, with their apps and data. Simulators that still run stay.")
+    }
+
+    static var devicesAdvice: String {
+        String(localized: "Each simulator keeps the apps you ran on it and their data. Erase empties one and leaves it ready to use, as new; Delete removes it, and Xcode › Devices and Simulators can add it again. Both are permanent.")
     }
 
     static var runtimeAdvice: String {
@@ -142,6 +185,33 @@ struct SimulatorReport: Sendable {
         return result.status == 0 ? .done : .failed
     }
 
+    enum DeviceAction: Sendable {
+        /// `simctl erase`: its apps, data and settings go; the simulator stays.
+        case erase
+        /// `simctl delete`: the simulator goes, with everything in it.
+        case delete
+
+        var verb: String {
+            switch self {
+            case .erase: "erase"
+            case .delete: "delete"
+            }
+        }
+    }
+
+    /// Erases or deletes one simulator, read again first: it must still exist, be able to run and be shut down.
+    func perform(_ action: DeviceAction, on udid: String, runningBundleIDs: Set<String>) -> ReportOutcome {
+        guard Self.isUUID(udid) else { return .refused(String(localized: "This simulator can't be named safely.")) }
+        if let reason = Self.holdReason(runningBundleIDs: runningBundleIDs) { return .refused(reason) }
+        guard let listing = list() else { return .failed }
+        guard let device = listing.devices.first(where: { $0.udid == udid && $0.isAvailable }) else {
+            return .refused(String(localized: "It no longer exists."))
+        }
+        guard device.isShutDown else { return .refused(String(localized: "It is running. Shut it down first.")) }
+        guard let result = runner(Self.xcrun, ["simctl", action.verb, udid], 300) else { return .failed }
+        return result.status == 0 ? .done : .failed
+    }
+
     static var inUseNote: String {
         String(localized: "Simulators still use it. Delete them in Xcode › Devices and Simulators first.")
     }
@@ -157,7 +227,9 @@ struct SimulatorReport: Sendable {
             ((value as? [Any]) ?? []).compactMap { entry in
                 guard let device = entry as? [String: Any], let udid = device["udid"] as? String, isUUID(udid) else { return nil }
                 return Device(udid: udid, name: (device["name"] as? String) ?? udid, runtime: runtime,
-                              isAvailable: (device["isAvailable"] as? Bool) ?? true)
+                              isAvailable: (device["isAvailable"] as? Bool) ?? true,
+                              state: (device["state"] as? String) ?? "Shutdown",
+                              lastBooted: (device["lastBootedAt"] as? String).flatMap { try? Date($0, strategy: .iso8601) })
             }
         }
         .sorted { $0.udid < $1.udid }
@@ -189,6 +261,13 @@ struct SimulatorReport: Sendable {
             counted.devices = devices.filter { $0.isAvailable && $0.runtime == runtime.runtimeIdentifier }.count
             return counted
         }
+    }
+
+    /// "iOS 26.5" from `com.apple.CoreSimulator.SimRuntime.iOS-26-5`.
+    static func system(of runtimeIdentifier: String) -> String {
+        let parts = runtimeIdentifier.dropFirst(runtimePrefix.count).split(separator: "-")
+        guard let platform = parts.first else { return runtimeIdentifier }
+        return ([String(platform)] + [parts.dropFirst().joined(separator: ".")]).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     /// "iOS" from `com.apple.CoreSimulator.SimRuntime.iOS-26-5`.

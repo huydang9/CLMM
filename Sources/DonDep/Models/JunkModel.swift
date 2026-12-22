@@ -11,8 +11,8 @@ final class JunkModel {
     private(set) var isCleaning = false
     /// The report whose action is running; one at a time, and never during a scan or a clean.
     private(set) var busyReport: JunkReport.Kind?
-    /// The simulator runtime being deleted.
-    private(set) var busyRuntime: String?
+    /// The runtime or simulator a report action works on, so only its row shows progress.
+    private(set) var busyRow: String?
     private(set) var hasScanned = false
     /// 0...1 while scanning or cleaning.
     private(set) var progress = 0.0
@@ -390,14 +390,18 @@ final class JunkModel {
 
     private var canStartOperation: Bool { busyReport == nil && !isScanning && !isCleaning }
 
-    /// Asks Docker to remove its unused build cache (`DockerReport.pruneBuildCache`), then reads Docker's usage again.
-    func pruneDockerBuildCache() async {
+    /// Asks Docker to remove one kind of unused data (`DockerReport.prune`), then reads Docker's usage again.
+    func pruneDocker(_ target: DockerReport.Prune) async {
         guard canStartOperation, let docker = report(.docker)?.tool else { return }
         busyReport = .docker
-        let freed = await Task.detached { DockerReport.pruneBuildCache(docker: docker) }.value
+        let freed = await Task.detached { DockerReport.prune(target, docker: docker) }.value
         reports = await Task.detached { JunkReport.collect() }.value
-        lastMessage = freed.map { String(localized: "Docker removed \(ByteFormat.string($0)) of build cache.") }
-            ?? String(localized: "Docker couldn't remove its build cache. Is Docker still running?")
+        lastMessage = switch (target, freed) {
+        case (.buildCache, let freed?): String(localized: "Docker removed \(ByteFormat.string(freed)) of build cache.")
+        case (.unusedImages, let freed?): String(localized: "Docker removed \(ByteFormat.string(freed)) of unused images.")
+        case (.stoppedContainers, let freed?): String(localized: "Docker removed \(ByteFormat.string(freed)) of stopped containers.")
+        case (_, nil): String(localized: "Docker couldn't do it. Is Docker still running?")
+        }
         busyReport = nil
     }
 
@@ -424,7 +428,7 @@ final class JunkModel {
     func deleteRuntime(_ runtime: SimulatorReport.Runtime) async {
         guard canStartOperation, report(.simulatorRuntimes)?.tool != nil else { return }
         busyReport = .simulatorRuntimes
-        busyRuntime = runtime.identifier
+        busyRow = runtime.identifier
         let running = ProcessStats.runningBundleIDs()
         let outcome = await Task.detached { SimulatorReport().deleteRuntime(runtime.identifier, runningBundleIDs: running) }.value
         reports = await Task.detached { JunkReport.collect() }.value
@@ -437,7 +441,29 @@ final class JunkModel {
         case .refused(let reason): lastMessage = reason
         case .needsAdministrator, .failed: lastMessage = String(localized: "simctl couldn't delete the \(runtime.name) runtime.")
         }
-        busyRuntime = nil
+        busyRow = nil
+        busyReport = nil
+    }
+
+    /// Asks `simctl` to erase or delete one simulator, after `SimulatorReport.perform` checked it again.
+    func perform(_ action: SimulatorReport.DeviceAction, on simulator: SimulatorReport.Simulator) async {
+        guard canStartOperation, report(.simulatorDevices)?.tool != nil else { return }
+        busyReport = .simulatorDevices
+        busyRow = simulator.udid
+        let running = ProcessStats.runningBundleIDs()
+        let udid = simulator.udid
+        let outcome = await Task.detached { SimulatorReport().perform(action, on: udid, runningBundleIDs: running) }.value
+        reports = await Task.detached { JunkReport.collect() }.value
+        switch (outcome, action) {
+        case (.done, .erase):
+            let after = report(.simulatorDevices)?.simulators.first { $0.udid == udid }?.size ?? 0
+            lastMessage = String(localized: "Erased \(simulator.name) (\(ByteFormat.string(max(0, simulator.size - after))) freed).")
+        case (.done, .delete):
+            lastMessage = String(localized: "Deleted \(simulator.name) (\(ByteFormat.string(simulator.size))).")
+        case (.refused(let reason), _): lastMessage = reason
+        case (.needsAdministrator, _), (.failed, _): lastMessage = String(localized: "simctl couldn't change \(simulator.name).")
+        }
+        busyRow = nil
         busyReport = nil
     }
 

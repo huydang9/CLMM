@@ -238,9 +238,16 @@ struct AITool: Sendable {
                rebuilt: [".claude/debug", ".claude/cache", ".claude/telemetry", ".claude/stats-cache.json", ".claude/statsig"],
                sessionFiles: ".claude/shell-snapshots"),
         // The ChatGPT app runs Codex too. Its app caches are lists it fetches again; its temporary files are in use.
+        // Codex installs each update of its CLI and of its app's server as a folder in packages/<name>/releases and
+        // points `current` at the one in use; the one before stays behind (about 400 MB each).
         AITool(name: "Codex", tools: ["codex"], appIDs: ["com.openai.codex", "com.openai.chat"],
                locations: [".codex/tmp", ".codex/.tmp"],
+               versions: Versions(folder: ".codex/packages/standalone/releases", activeLink: ".codex/packages/standalone/current",
+                                  heldWhileToolRuns: true),
                rebuilt: [".codex/cache/codex_apps_tools", ".codex/cache/codex_apps_server_info"]),
+        AITool(name: "Codex app server", tools: ["codex"], appIDs: ["com.openai.codex", "com.openai.chat"],
+               versions: Versions(folder: ".codex/packages/app-server-daemon/releases",
+                                  activeLink: ".codex/packages/app-server-daemon/current", heldWhileToolRuns: true)),
         AITool(name: "Gemini", tools: ["gemini", "antigravity"], appIDs: ["com.google.antigravity"],
                locations: chromiumCaches(".gemini/antigravity-browser-profile") + [".gemini/tmp"]),
         AITool(name: "OpenCode", tools: ["opencode"], locations: [".local/share/opencode/log", ".cache/opencode"]),

@@ -216,7 +216,16 @@ enum PreviewFixtures {
 
     static let junkReports: [JunkReport] = [
         JunkReport(kind: .docker, size: 11_510_000_000, detail: String(localized: "\(ByteFormat.string(4_410_000_000)) reclaimable"),
-                   help: DockerReport.advice, buildCache: 3_640_000_000),
+                   help: DockerReport.advice, buildCache: 3_640_000_000, unusedImages: 5_900_000_000, stoppedContainers: 393_000_000),
+        JunkReport(kind: .simulatorDevices, size: 19_490_000_000, detail: String(localized: "\(3) simulators hold apps and data"),
+                   help: SimulatorReport.devicesAdvice, simulators: [
+                       SimulatorReport.Simulator(udid: "437F4C7A-5D3E-4746-9F56-C5AD4FD76C93", name: "iPhone 17 Pro", system: "iOS 26.5",
+                                                 size: 6_830_000_000, lastBooted: .now.addingTimeInterval(-40 * 86_400), isShutDown: true),
+                       SimulatorReport.Simulator(udid: "9635B805-6DCA-49A4-ABA1-DEAC716E643C", name: "iPhone 17", system: "iOS 26.5",
+                                                 size: 5_540_000_000, lastBooted: .now.addingTimeInterval(-3 * 86_400), isShutDown: false),
+                       SimulatorReport.Simulator(udid: "0F31B136-4CBA-43EA-9124-ED49A37317C5", name: "iPad Pro 13-inch (M5)", system: "iPadOS 26.5",
+                                                 size: 7_120_000_000, lastBooted: nil, isShutDown: true),
+                   ]),
         JunkReport(kind: .simulators, size: 6_830_000_000, detail: String(localized: "\(3) simulators can no longer run"),
                    help: ["iPhone 14 (iOS 16.4), iPad Air (iOS 17.0), Apple Watch Series 8", SimulatorReport.simulatorAdvice]
                        .joined(separator: "\n"), unavailableSimulators: 3),

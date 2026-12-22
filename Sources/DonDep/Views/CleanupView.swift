@@ -149,9 +149,10 @@ struct CleanupView: View {
 
     private func run(_ action: ReportAction) async {
         switch action {
-        case .pruneBuildCache: await model.pruneDockerBuildCache()
+        case .pruneDocker(let target, _): await model.pruneDocker(target)
         case .deleteSimulators: await model.deleteUnavailableSimulators()
         case .deleteRuntime(let runtime): await model.deleteRuntime(runtime)
+        case .simulator(let action, let simulator): await model.perform(action, on: simulator)
         case .thinSnapshots: await model.thinSnapshots()
         }
     }
@@ -187,7 +188,7 @@ struct CleanupView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     header
                     ScrollView {
-                        ReportSection(reports: model.reports, busy: model.busyReport, busyRuntime: model.busyRuntime,
+                        ReportSection(reports: model.reports, busy: model.busyReport, busyRow: model.busyRow,
                                       confirm: { reportAction = $0 }, manageAgents: { isManagingAgents = true })
                             .padding(18)
                     }
@@ -824,46 +825,64 @@ private extension JunkKind {
 
 /// An action a report row offers, each confirmed on its own and never part of Clean. Everything it does is permanent.
 enum ReportAction: Identifiable {
-    case pruneBuildCache(Int64)
+    case pruneDocker(DockerReport.Prune, size: Int64)
     case deleteSimulators(count: Int, size: Int64)
     case deleteRuntime(SimulatorReport.Runtime)
+    case simulator(SimulatorReport.DeviceAction, SimulatorReport.Simulator)
     case thinSnapshots(request: Int64)
 
     var id: String {
         switch self {
-        case .pruneBuildCache: "docker"
+        case .pruneDocker(let target, _): "docker-\(target)"
         case .deleteSimulators: "simulators"
         case .deleteRuntime(let runtime): "runtime-\(runtime.identifier)"
+        case .simulator(let action, let simulator): "simulator-\(action.verb)-\(simulator.udid)"
         case .thinSnapshots: "snapshots"
         }
     }
 
     var title: String {
         switch self {
-        case .pruneBuildCache: String(localized: "Remove Docker's build cache?")
+        case .pruneDocker(.buildCache, _): String(localized: "Remove Docker's build cache?")
+        case .pruneDocker(.unusedImages, _): String(localized: "Remove Docker images no container uses?")
+        case .pruneDocker(.stoppedContainers, _): String(localized: "Remove Docker's stopped containers?")
         case .deleteSimulators: String(localized: "Delete the unavailable simulators?")
         case .deleteRuntime(let runtime): String(localized: "Delete the \(runtime.name) runtime?")
+        case .simulator(.erase, let simulator): String(localized: "Erase \(simulator.name)?")
+        case .simulator(.delete, let simulator): String(localized: "Delete \(simulator.name)?")
         case .thinSnapshots: String(localized: "Thin Time Machine's local snapshots?")
         }
     }
 
     var button: String {
         switch self {
-        case .pruneBuildCache: String(localized: "Remove Build Cache")
+        case .pruneDocker(.buildCache, _): String(localized: "Remove Build Cache")
+        case .pruneDocker(.unusedImages, _): String(localized: "Remove Images")
+        case .pruneDocker(.stoppedContainers, _): String(localized: "Remove Containers")
         case .deleteSimulators: String(localized: "Delete Simulators")
         case .deleteRuntime: String(localized: "Delete Runtime")
+        case .simulator(.erase, _): String(localized: "Erase Simulator")
+        case .simulator(.delete, _): String(localized: "Delete Simulator")
         case .thinSnapshots: String(localized: "Thin Snapshots")
         }
     }
 
     var message: String {
         switch self {
-        case .pruneBuildCache(let size):
+        case .pruneDocker(.buildCache, let size):
             String(localized: "Docker deletes \(ByteFormat.string(size)) of build cache for good. Images, containers and volumes stay; the next builds take longer.")
+        case .pruneDocker(.unusedImages, let size):
+            String(localized: "Docker deletes every image no container uses, running or stopped (\(ByteFormat.string(size))). This is permanent; Docker downloads an image again when something needs it. Containers and volumes stay.")
+        case .pruneDocker(.stoppedContainers, let size):
+            String(localized: "Docker deletes its stopped containers (\(ByteFormat.string(size))) with any files written inside them. This is permanent. Running containers, images and volumes stay.")
         case .deleteSimulators(let count, let size):
             String(localized: "simctl deletes \(count) simulators that can no longer run, with their apps and data (\(ByteFormat.string(size))). This is permanent: nothing goes to the Trash. Simulators that still run stay.")
         case .deleteRuntime(let runtime):
             String(localized: "simctl deletes \(runtime.name) (\(ByteFormat.string(runtime.size))) for good: it doesn't go to the Trash. No simulator uses it, and Xcode downloads it again when a project needs it.")
+        case .simulator(.erase, let simulator):
+            String(localized: "simctl erases \(simulator.name) (\(simulator.system)): its apps, their data and its settings go for good (\(ByteFormat.string(simulator.size))). The simulator stays, ready to use as new.")
+        case .simulator(.delete, let simulator):
+            String(localized: "simctl deletes \(simulator.name) (\(simulator.system)) for good, with its apps and data (\(ByteFormat.string(simulator.size))). Xcode › Devices and Simulators can add it again.")
         case .thinSnapshots(let request):
             String(localized: "Time Machine deletes older local snapshots for good to free up to \(ByteFormat.string(request)), keeping the ones it still needs. They can't be put back. Backups on your backup disk stay.")
         }
@@ -876,7 +895,7 @@ enum ReportAction: Identifiable {
 private struct ReportSection: View {
     let reports: [JunkReport]
     let busy: JunkReport.Kind?
-    let busyRuntime: String?
+    let busyRow: String?
     let confirm: (ReportAction) -> Void
     let manageAgents: () -> Void
 
@@ -921,10 +940,23 @@ private struct ReportSection: View {
         let isBusy = busy == report.kind
         switch report.kind {
         case .docker:
-            if let buildCache = report.buildCache {
-                actionButton(isBusy ? String(localized: "Removing build cache…")
-                                    : String(localized: "Remove \(ByteFormat.string(buildCache)) of Build Cache…"),
-                             isBusy: isBusy) { confirm(.pruneBuildCache(buildCache)) }
+            let offers: [(DockerReport.Prune, Int64?, String)] = [
+                (.buildCache, report.buildCache, String(localized: "Build Cache")),
+                (.unusedImages, report.unusedImages, String(localized: "Unused Images")),
+                (.stoppedContainers, report.stoppedContainers, String(localized: "Stopped Containers")),
+            ]
+            let available = offers.compactMap { target, size, name in size.map { (target, $0, name) } }
+            if !available.isEmpty {
+                HStack(spacing: 8) {
+                    if isBusy { ProgressView().controlSize(.small) }
+                    ForEach(available, id: \.2) { target, size, name in
+                        Button(String(localized: "\(name): \(ByteFormat.string(size))…")) { confirm(.pruneDocker(target, size: size)) }
+                            .buttonStyle(PillButtonStyle())
+                            .disabled(busy != nil)
+                    }
+                }
+                .padding(.leading, 74)
+                .padding(.bottom, 8)
             }
         case .simulators:
             if report.unavailableSimulators > 0 {
@@ -933,10 +965,21 @@ private struct ReportSection: View {
                     confirm(.deleteSimulators(count: report.unavailableSimulators, size: report.size ?? 0))
                 }
             }
+        case .simulatorDevices:
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(report.simulators) { simulator in
+                    SimulatorRow(simulator: simulator, isBusy: busyRow == simulator.udid, isEnabled: busy == nil) { action in
+                        confirm(.simulator(action, simulator))
+                    }
+                }
+            }
+            .padding(.leading, 64)
+            .padding(.trailing, 10)
+            .padding(.bottom, 8)
         case .simulatorRuntimes:
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(report.runtimes) { runtime in
-                    RuntimeRow(runtime: runtime, isBusy: busyRuntime == runtime.identifier, isEnabled: busy == nil) {
+                    RuntimeRow(runtime: runtime, isBusy: busyRow == runtime.identifier, isEnabled: busy == nil) {
                         confirm(.deleteRuntime(runtime))
                     }
                 }
@@ -1014,6 +1057,53 @@ private struct RuntimeRow: View {
         let devices = runtime.devices > 0 ? String(localized: "Used by \(runtime.devices) simulators")
             : String(localized: "No simulator uses it")
         return [version, devices].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// One simulator that holds apps or data: its name, system, size and last use, with Erase and Delete.
+private struct SimulatorRow: View {
+    let simulator: SimulatorReport.Simulator
+    let isBusy: Bool
+    let isEnabled: Bool
+    let act: (SimulatorReport.DeviceAction) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(verbatim: simulator.name).font(.app(12, .semibold)).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(ByteFormat.string(simulator.size)).font(.app(11, .medium)).monospacedDigit()
+                        .foregroundStyle(.inkSecondary).fixedSize()
+                }
+                Text(verbatim: detail).font(.app(10)).foregroundStyle(.inkTertiary).lineLimit(1)
+            }
+            if isBusy {
+                ProgressView().controlSize(.small).frame(width: 76)
+            } else {
+                button(.erase, symbol: "arrow.clockwise.circle", help: String(localized: "Erase its apps and data; the simulator stays"),
+                       label: String(localized: "Erase…"))
+                button(.delete, symbol: "trash", help: String(localized: "Delete this simulator with simctl"),
+                       label: String(localized: "Delete…"))
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func button(_ action: SimulatorReport.DeviceAction, symbol: String, help: String, label: String) -> some View {
+        Button { act(action) } label: { TablerIcon(symbol).font(.app(11, .semibold)) }
+            .buttonStyle(PillButtonStyle())
+            .fixedSize()
+            .disabled(!isEnabled || !simulator.isShutDown)
+            .help(Text(verbatim: simulator.isShutDown ? help : String(localized: "It is running. Shut it down first.")))
+            .accessibilityLabel(Text(verbatim: label))
+    }
+
+    private var detail: String {
+        let used = simulator.lastBooted.map { String(localized: "Last opened \(ListDate.string($0))") }
+        let state = simulator.isShutDown ? nil : String(localized: "Running")
+        return [simulator.system, used, state].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

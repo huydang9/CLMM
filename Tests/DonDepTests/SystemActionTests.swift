@@ -222,6 +222,53 @@ struct SimulatorReportTests {
         #expect(report(tools).deleteRuntime(freeRuntime, runningBundleIDs: []) == .refused("macOS doesn't let this runtime be deleted."))
         #expect(!tools.called(["simctl", "runtime", "delete", freeRuntime]))
     }
+
+    @Test func listsSimulatorsWithAppsAndData() throws {
+        let home = try TemporaryDirectory()
+        let air = "437F4C7A-5D3E-4746-9F56-C5AD4FD76C93", fresh = "9635B805-6DCA-49A4-ABA1-DEAC716E643C"
+        try home.write(bytes: 150_000_000, to: "\(SimulatorReport.devicesFolder)/\(air)/data/app.bin")
+        try home.write(bytes: 2_000_000, to: "\(SimulatorReport.devicesFolder)/\(fresh)/data/app.bin")
+        let tools = tools()
+        tools.answer(["simctl", "list", "-j", "devices"], output: devicesJSON.replacingOccurrences(
+            of: "\"state\" : \"Shutdown\", \"name\" : \"iPhone Air\"",
+            with: "\"state\" : \"Shutdown\", \"lastBootedAt\" : \"2026-11-02T09:30:00Z\", \"name\" : \"iPhone Air\""))
+        let listing = try #require(report(tools, home: home.url).list())
+        // Both that can run, largest first; the unavailable one is listed elsewhere.
+        #expect(listing.simulators.map(\.udid) == [air, fresh])
+        let first = try #require(listing.simulators.first)
+        #expect(first.system == "iOS 26.5" && first.isShutDown && first.size >= 150_000_000)
+        #expect(first.lastBooted == (try Date("2026-11-02T09:30:00Z", strategy: .iso8601)))
+        // Only the one holding more than a fresh simulator's worth is reported.
+        let devices = try #require(report(tools, home: home.url).reports().first { $0.kind == .simulatorDevices })
+        #expect(devices.simulators.map(\.udid) == [air])
+        #expect(SimulatorReport.system(of: "com.apple.CoreSimulator.SimRuntime.watchOS-11-5") == "watchOS 11.5")
+    }
+
+    @Test func erasesOrDeletesOneShutDownSimulator() {
+        let air = "437F4C7A-5D3E-4746-9F56-C5AD4FD76C93"
+        for action in [SimulatorReport.DeviceAction.erase, .delete] {
+            let tools = tools()
+            tools.answer(["simctl", action.verb, air])
+            #expect(report(tools).perform(action, on: air, runningBundleIDs: []) == .done)
+            #expect(tools.calls.last == [SimulatorReport.xcrun, "simctl", action.verb, air])
+        }
+
+        let booted = tools()
+        booted.answer(["simctl", "list", "-j", "devices"], output: devicesJSON.replacingOccurrences(of: "\"state\" : \"Shutdown\"", with: "\"state\" : \"Booted\""))
+        #expect(report(booted).perform(.erase, on: air, runningBundleIDs: []) == .refused("It is running. Shut it down first."))
+        #expect(!booted.calls.contains { $0.contains("erase") })
+
+        // An unavailable one, one that's gone, or anything that isn't a UUID: never passed on.
+        let unavailable = tools()
+        #expect(report(unavailable).perform(.delete, on: goneDevice, runningBundleIDs: []) == .refused("It no longer exists."))
+        let injected = tools()
+        #expect(report(injected).perform(.delete, on: "all", runningBundleIDs: []) == .refused("This simulator can't be named safely."))
+        #expect(injected.calls.isEmpty)
+
+        let running = tools()
+        #expect(report(running).perform(.erase, on: air, runningBundleIDs: ["com.apple.iphonesimulator"]) == .refused("Quit Xcode and Simulator first."))
+        #expect(!running.calls.contains { $0.contains("erase") })
+    }
 }
 
 struct SnapshotThinningTests {
