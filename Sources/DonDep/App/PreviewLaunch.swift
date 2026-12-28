@@ -204,6 +204,12 @@ enum PreviewFixtures {
             item("Library/Containers/com.apple.mail/Data/Library/Mail Downloads/A93E0F27-5C1B-4E8D-B6F4-71D2C08E5A19", 3_400_000,
                  note: MailDownloads.note, owner: "Mail", label: "Invoice 2026-07.pdf"),
         ]),
+        JunkCategory(kind: .clipboardCopies, items: [
+            item(SharedClipboard.folder + "/3C8E6A9B-ABA4-42EA-87EE-1073B8537280", 31_140_000_000, owner: String(localized: "Universal Clipboard")),
+            item(SharedClipboard.folder + "/19F7E806-29AC-4F93-B732-5A0F572443E9", 2_147_000_000, owner: String(localized: "Universal Clipboard")),
+            item(SharedClipboard.folder + "/A688CB4F-FE55-4E8E-8CAA-F93F270C14C1", 2_147_000_000, note: SharedClipboard.recentNote,
+                 owner: String(localized: "Universal Clipboard")),
+        ]),
         JunkCategory(kind: .brokenPreferences, items: [
             item("Library/Preferences/com.example.Notes.plist", 8_192, note: BrokenPreferenceScanner.note),
         ]),

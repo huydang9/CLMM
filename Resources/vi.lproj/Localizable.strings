@@ -991,3 +991,9 @@
 "Wipe Data" = "Xoá dữ liệu";
 "Wipe its data, as Android Studio does; the emulator stays" = "Xoá dữ liệu như Android Studio làm; máy ảo vẫn được giữ";
 "Wiped %@ (%@). Put it back from Activity if needed." = "Đã xoá dữ liệu %@ (%@). Có thể khôi phục từ Hoạt động nếu cần.";
+
+/* Universal Clipboard copies */
+"Universal Clipboard Copies" = "Bản sao Clipboard chung";
+"Universal Clipboard" = "Clipboard chung";
+"Copied in the last 10 minutes" = "Mới copy trong 10 phút qua";
+"Copies of the files you copied with ⌘C that Universal Clipboard packed so another Mac, iPhone or iPad could paste them, and that macOS left behind. The files you copied stay where they are. Copies in use, or made in the last 10 minutes, are left alone." = "Bản sao của các tệp bạn đã ⌘C mà Clipboard chung nén lại để dán sang máy Mac, iPhone hoặc iPad khác, rồi macOS bỏ quên. Tệp gốc bạn đã copy vẫn ở nguyên chỗ cũ. Bản sao đang được dùng hoặc mới tạo trong 10 phút qua không bị đụng tới.";

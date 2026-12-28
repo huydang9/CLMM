@@ -51,6 +51,7 @@ enum TablerIcons {
         "doc": "\u{eaa4}", // file
         "doc.badge.gearshape.fill": "\u{f029}", // file-settings
         "doc.fill": "\u{f747}", // file-filled
+        "doc.on.clipboard.fill": "\u{ea6f}", // clipboard
         "doc.on.doc.fill": "\u{edef}", // files
         "doc.plaintext.fill": "\u{eaa2}", // file-text
         "doc.text": "\u{eaa2}", // file-text
@@ -187,6 +188,7 @@ enum TablerIcons {
         "doc": "\u{f747}", // file-filled
         "doc.badge.gearshape.fill": "\u{10196}", // file-settings-filled
         "doc.fill": "\u{f747}", // file-filled
+        "doc.on.clipboard.fill": "\u{100cc}", // clipboard-filled
         "doc.on.doc.fill": "\u{10190}", // files-filled
         "doc.plaintext.fill": "\u{10114}", // file-text-filled
         "doc.text": "\u{10114}", // file-text-filled

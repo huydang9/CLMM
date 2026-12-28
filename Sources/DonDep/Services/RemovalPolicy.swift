@@ -344,11 +344,12 @@ struct RemovalPolicy: Sendable {
 
     /// A cache or log inside an app's container that the scan listed and the user reviewed, going to the Trash: a child
     /// of a container's Data/Library/Caches or Data/Library/Logs or a known media cache (`AppContainer`), or an item in
-    /// Mail's downloads folder (`MailDownloads`), matched exactly as listed. Never the container, its Caches or Logs
+    /// Mail's downloads folder (`MailDownloads`) or a copy Universal Clipboard left (`SharedClipboard`), matched exactly as listed. Never the container, its Caches or Logs
     /// folder, anything else in it, or Apple's containers but for that one folder of Mail's.
     private func isReviewedContainerCache(_ path: String, scope: Scope, isAllowedItem: Bool) -> Bool {
         scope == .junk && isAllowedItem && (AppContainer.isCache(path, home: home) || AppContainer.isLog(path, home: home)
-            || AppContainer.isMediaCache(path, home: home) || MailDownloads.isItem(path, home: home))
+            || AppContainer.isMediaCache(path, home: home) || MailDownloads.isItem(path, home: home)
+            || SharedClipboard.isItem(path, home: home))
     }
 
     /// Folders junk reaches only for the exact shapes its scan lists: ~/Library/Preferences only for a reviewed broken

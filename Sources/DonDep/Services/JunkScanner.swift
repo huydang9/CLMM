@@ -407,6 +407,7 @@ struct JunkScanner: Sendable {
         found += browserCandidates(home: home)
         found += containerCandidates(home: home)
         found += mailDownloadCandidates(home: home)
+        found += sharedClipboardCandidates(home: home)
         found += AppDataCache.all.map { ($0, home + "/" + $0.location) }.filter { Self.isRealFolder($0.1) }.map { cache, path in
             Candidate(kind: .browserCaches, url: URL(filePath: path), appIDs: cache.appIDs, owner: cache.owner, unselectedNote: cache.note)
         }
@@ -524,6 +525,22 @@ struct JunkScanner: Sendable {
             return Candidate(kind: .mailDownloads, url: url, appIDs: [MailDownloads.appID], requiredIdleDays: MailDownloads.minimumIdleDays,
                              owner: "Mail", unselectedNote: MailDownloads.note,
                              label: inside.count == 1 ? inside[0].lastPathComponent : nil)
+        }
+    }
+
+    /// Each copy Universal Clipboard packed (`SharedClipboard`): a file directly in its archives folder that no program
+    /// has open. One changed in the last 10 minutes is listed but not selected.
+    private func sharedClipboardCandidates(home: String, now: Date = .now) -> [Candidate] {
+        let folder = home + "/" + SharedClipboard.folder
+        guard Self.isRealFolder(folder) else { return [] }
+        let open = RunningTools.openPaths(under: folder)
+        let recent = now.addingTimeInterval(-Double(SharedClipboard.minimumIdleMinutes) * 60)
+        return FileSize.children(of: URL(filePath: folder)).compactMap { url in
+            let path = CleanupPlan.canonicalPath(url)
+            guard Self.fileType(path) == S_IFREG, !url.lastPathComponent.hasPrefix("."), !open.contains(path) else { return nil }
+            let changed = Fingerprint(path: path).map { Date(timeIntervalSince1970: Double($0.modifiedNanos) / 1e9) } ?? .distantFuture
+            return Candidate(kind: .clipboardCopies, url: url, holdReason: changed > recent ? SharedClipboard.recentNote : nil,
+                             owner: String(localized: "Universal Clipboard"))
         }
     }
 

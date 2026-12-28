@@ -372,6 +372,25 @@ enum MailDownloads {
     }
 }
 
+/// Universal Clipboard (Handoff) packs a copy of the files you copy with ⌘C into its own container, so another Mac,
+/// iPhone or iPad on your Apple ID can paste them. macOS doesn't always remove that copy once something else is copied:
+/// one folder of photos copied to an external disk can leave tens of gigabytes behind. Each archive no program has open
+/// and unchanged for `minimumIdleMinutes` is offered (another device can paste only for about two minutes anyway).
+/// The container stays protected: removal reaches only the plain files directly in this folder, to the Trash.
+enum SharedClipboard {
+    /// Relative to the home folder.
+    static let folder = "Library/Group Containers/group.com.apple.coreservices.useractivityd/shared-pasteboard/archives"
+    static let minimumIdleMinutes = 10
+
+    static var recentNote: String { String(localized: "Copied in the last 10 minutes") }
+
+    static func isItem(_ path: String, home: String) -> Bool {
+        let name = (path as NSString).lastPathComponent
+        return (path as NSString).deletingLastPathComponent == home + "/" + folder && !name.isEmpty && !name.hasPrefix(".")
+            && JunkScanner.fileType(path) == S_IFREG
+    }
+}
+
 /// Homebrew's download cache, found with `brew --cache` but never cleaned with brew: its downloaded bottles and casks are
 /// offered as files that go to the Trash (`brew cleanup` would also delete old installed versions, irreversibly).
 enum Homebrew {

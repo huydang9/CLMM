@@ -991,3 +991,9 @@
 "Wipe Data" = "Wipe Data";
 "Wipe its data, as Android Studio does; the emulator stays" = "Wipe its data, as Android Studio does; the emulator stays";
 "Wiped %@ (%@). Put it back from Activity if needed." = "Wiped %@ (%@). Put it back from Activity if needed.";
+
+/* Universal Clipboard copies */
+"Universal Clipboard Copies" = "Universal Clipboard Copies";
+"Universal Clipboard" = "Universal Clipboard";
+"Copied in the last 10 minutes" = "Copied in the last 10 minutes";
+"Copies of the files you copied with ⌘C that Universal Clipboard packed so another Mac, iPhone or iPad could paste them, and that macOS left behind. The files you copied stay where they are. Copies in use, or made in the last 10 minutes, are left alone." = "Copies of the files you copied with ⌘C that Universal Clipboard packed so another Mac, iPhone or iPad could paste them, and that macOS left behind. The files you copied stay where they are. Copies in use, or made in the last 10 minutes, are left alone.";

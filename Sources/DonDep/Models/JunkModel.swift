@@ -264,7 +264,7 @@ final class JunkModel {
             let pathsInUse = RunningTools.pathsInUse()
             // A program may also have opened a temporary file since the scan, a file in macOS's cache folder or a Mail download.
             let openRoots = ([FileFacts.userTemporaryFolder, FileFacts.sharedTemporaryFolder, FileFacts.userCacheFolder].compactMap { $0 }
-                + [FileFacts.userHome.appending(path: MailDownloads.folder)]).map(CleanupPlan.canonicalPath)
+                + [MailDownloads.folder, SharedClipboard.folder].map { FileFacts.userHome.appending(path: $0) }).map(CleanupPlan.canonicalPath)
                 .filter { root in items.contains { CleanupPlan.canonicalPath($0.item.url).isStrictDescendant(of: root) } }
             let openTemporary = PathsInUse(openRoots.flatMap { RunningTools.openPaths(under: $0) })
             return Self.available(items, running: running, tools: runningTools, paths: pathsInUse, open: openTemporary)

@@ -4,7 +4,7 @@ enum JunkKind: String, CaseIterable, Identifiable, Sendable {
     case userCaches, containerCaches, browserCaches, userLogs, temporaryFiles, xcode, developerCaches, aiTools, trash
     case nodeModules, rustBuilds, swiftBuilds, gradleBuilds, cmakeBuilds, dotnetBuilds, godotCaches, pythonBuilds
     case aiHistory, launchAgents
-    case mailDownloads, brokenPreferences
+    case mailDownloads, clipboardCopies, brokenPreferences
 
     var id: Self { self }
 
@@ -30,6 +30,7 @@ enum JunkKind: String, CaseIterable, Identifiable, Sendable {
         case .aiHistory: String(localized: "AI Chat History")
         case .launchAgents: String(localized: "Orphaned Launch Agents")
         case .mailDownloads: String(localized: "Mail Downloads")
+        case .clipboardCopies: String(localized: "Universal Clipboard Copies")
         case .brokenPreferences: String(localized: "Broken Preferences")
         }
     }
@@ -56,6 +57,7 @@ enum JunkKind: String, CaseIterable, Identifiable, Sendable {
         case .aiHistory: String(localized: "Saved conversations of Claude Code and Codex: the agents' chats and tool output of Claude Code sessions unused for 3 days, and chats unused for a week. None is selected: once removed, a session can't be resumed or read again. Claude's memory and sessions in use are never listed.")
         case .launchAgents: String(localized: "Agents in ~/Library/LaunchAgents whose program no longer exists. Only the .plist goes to the Trash; the agent stops at your next login.")
         case .mailDownloads: String(localized: "Copies of attachments Mail saved when you opened them, unchanged for 30 days. The messages keep the originals, but a file you edited after opening it from Mail may be the only copy, so none is selected. Needs Full Disk Access, and is held back while Mail runs.")
+        case .clipboardCopies: String(localized: "Copies of the files you copied with ⌘C that Universal Clipboard packed so another Mac, iPhone or iPad could paste them, and that macOS left behind. The files you copied stay where they are. Copies in use, or made in the last 10 minutes, are left alone.")
         case .brokenPreferences: String(localized: "Settings files in ~/Library/Preferences that can't be read, so their app can't use them either. Apple's, those of running apps and any changed in the last day are left out. None is selected: without the file, its app starts again with its default settings.")
         }
     }
@@ -82,6 +84,7 @@ enum JunkKind: String, CaseIterable, Identifiable, Sendable {
         case .aiHistory: "bubble.left.and.bubble.right.fill"
         case .launchAgents: "gearshape.2.fill"
         case .mailDownloads: "paperclip"
+        case .clipboardCopies: "doc.on.clipboard.fill"
         case .brokenPreferences: "doc.badge.gearshape.fill"
         }
     }
@@ -98,10 +101,11 @@ enum JunkKind: String, CaseIterable, Identifiable, Sendable {
     /// Found outside the scanner's source folders, so removal allows exactly these items rather than a whole folder.
     /// Browser & App Caches holds Electron apps' caches, found in ~/Library/Application Support beside their data, and
     /// Sandboxed App Caches, sandboxed apps' logs (in User Log Files) and Mail Downloads lie inside app containers,
-    /// which stay protected for everything else; Broken Preferences are files in ~/Library/Preferences.
+    /// which stay protected for everything else, as do Universal Clipboard's copies in its group container; Broken
+    /// Preferences are files in ~/Library/Preferences.
     var isAllowedExactly: Bool {
         [.nodeModules, .aiHistory, .launchAgents, .aiTools, .browserCaches, .containerCaches, .userLogs, .mailDownloads,
-         .brokenPreferences].contains(self)
+         .clipboardCopies, .brokenPreferences].contains(self)
     }
 }
 

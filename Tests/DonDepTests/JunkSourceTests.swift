@@ -1135,6 +1135,45 @@ struct MailDownloadTests {
     }
 }
 
+struct SharedClipboardTests {
+    private let folder = SharedClipboard.folder
+    private let container = "Library/Group Containers/group.com.apple.coreservices.useractivityd"
+
+    @Test func offersTheCopiesUniversalClipboardLeftBehind() async throws {
+        let home = try TemporaryDirectory()
+        let old = UUID().uuidString, fresh = UUID().uuidString
+        try home.write(bytes: 200_000, to: "\(folder)/\(old)", modified: Date.now.addingTimeInterval(-20 * 60))
+        try home.write(bytes: 200_000, to: "\(folder)/\(fresh)", modified: Date.now.addingTimeInterval(-2 * 60))
+        try home.write(bytes: 20_000, to: "\(folder)/.DS_Store", modified: monthAgo)
+        try home.write(bytes: 20_000, to: "\(folder)/inner/\(UUID().uuidString)", modified: monthAgo)
+        try home.write(bytes: 3_000, to: "\(container)/shared-pasteboard/\(UUID().uuidString)", modified: monthAgo)
+
+        let categories = await JunkScanner(home: home.url).scan()
+        expectNoOverlap(categories)
+        let items = try #require(categories.first { $0.kind == .clipboardCopies }).items
+        // Only the files directly in the archives folder; the newest one, copied minutes ago, isn't selected.
+        #expect(Set(items.map(\.name)) == [old, fresh])
+        #expect(items.first { $0.name == old }?.selectedByDefault == true)
+        #expect(items.first { $0.name == fresh }?.selectedByDefault == false)
+        #expect(items.first { $0.name == fresh }?.note == SharedClipboard.recentNote)
+        #expect(items.allSatisfy { $0.owner == "Universal Clipboard" })
+
+        // Removal reaches only the listed files, to the Trash; the container and the rest of it stay protected.
+        #expect(JunkKind.clipboardCopies.isAllowedExactly)
+        var policy = RemovalPolicy(home: home.url)
+        policy.allowedItems = Set(items.map { CleanupPlan.canonicalPath($0.url) })
+        for item in items {
+            #expect(policy.check(item.url, scope: .junk, reviewed: item.fingerprint) == nil)
+            #expect(policy.check(item.url, scope: .junk, reviewed: nil, permanently: true) == .outsideAllowedFolders)
+        }
+        let refused = [folder, "\(folder)/inner", "\(container)/shared-pasteboard", container]
+        policy.allowedItems.formUnion(refused.map { CleanupPlan.canonicalPath(home.path($0)) })
+        for path in refused {
+            #expect(policy.check(home.path(path), scope: .junk, reviewed: nil) == .protectedLocation, "\(path)")
+        }
+    }
+}
+
 struct BrokenPreferenceTests {
     private let folder = BrokenPreferenceScanner.folder
     /// Scans as if two days had passed, since a test can't age a file's status change time.
